@@ -73,7 +73,7 @@ ${shareMeta(req, { title, description, image, imageWidth, imageHeight, url, ogTy
 <button class="menu-toggle" aria-expanded="false" aria-controls="menu">Menu</button><nav id="menu" class="nav" aria-label="Principal">${nav(req)}</nav></div></header>
 <main id="conteudo" class="${wide ? 'wrap wide' : 'wrap'}">${flash.map((f) => `<div class="alert alert-${esc(f.type)}" role="${f.type === 'error' ? 'alert' : 'status'}">${esc(f.msg)}</div>`).join('')}${body}</main>
 <footer class="footer"><div class="wrap"><p><strong>${APP_NAME}</strong> — plataforma de eventos esportivos.</p>
-<p><button type="button" class="linklike install-link" data-install hidden>📲 Instalar o app no celular</button></p>
+<p><a class="install-link" href="/instalar">📲 Instalar o app no celular</a></p>
 <p><a href="/legal/terms">Termos de Uso</a> · <a href="/legal/privacy">Política de Privacidade</a> · <a href="/legal/organizer">Termos do Organizador</a> · <a href="/api/docs">API</a></p><p class="footer-credit">Desenvolvido por <a href="https://sabertecnologia.tech/" target="_blank" rel="noopener">Saber Tecnologia</a></p></div></footer>
 ${consent ? '' : `<div class="cookie" role="dialog" aria-label="Preferências de privacidade"><p>Usamos cookies essenciais para login e segurança. Cookies de medição (Google Analytics/Meta Pixel) só são ativados com sua autorização.</p><form method="post" action="/privacidade/cookies"><input type="hidden" name="_csrf" value="${esc(req.csrfToken || '')}"><button name="choice" value="essential" class="btn btn-ghost btn-sm">Somente essenciais</button> <button name="choice" value="all" class="btn btn-sm">Aceitar medição</button></form></div>`}
 <div class="install-banner" data-install-banner hidden role="dialog" aria-label="Instalar o app">
@@ -81,17 +81,14 @@ ${consent ? '' : `<div class="cookie" role="dialog" aria-label="Preferências de
   <div class="install-text"><strong>Instale o ${esc(APP_NAME)}</strong><span data-install-hint>Acesso rápido às suas inscrições, kit e resultados, direto da tela inicial.</span></div>
   <div class="install-actions"><button type="button" class="btn btn-sm" data-install>Instalar</button><button type="button" class="install-close" data-install-close aria-label="Agora não">✕</button></div>
 </div>
-<div class="ios-sheet" data-ios-sheet hidden role="dialog" aria-modal="true" aria-labelledby="ios-sheet-title">
+<div class="ios-sheet" data-install-sheet hidden role="dialog" aria-modal="true" aria-labelledby="install-sheet-title">
   <div class="ios-sheet-box">
-    <h2 id="ios-sheet-title">Instalar no iPhone</h2>
-    <ol>
-      <li>Toque em <strong>Compartilhar</strong> <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M8 7l4-4 4 4"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg> na barra do Safari.</li>
-      <li>Role e toque em <strong>Adicionar à Tela de Início</strong>.</li>
-      <li>Toque em <strong>Adicionar</strong>. O ícone do ${esc(APP_NAME)} aparece junto dos seus apps.</li>
-    </ol>
-    <p class="muted">Use o Safari: no iPhone, só ele permite adicionar sites à tela de início.</p>
-    <button type="button" class="btn btn-block" data-ios-close>Entendi</button>
+    <h2 id="install-sheet-title">Instalar o app</h2>
+    <div data-install-sheet-body></div>
+    <button type="button" class="btn btn-block" data-install-sheet-close>Entendi</button>
+    <p class="center"><a href="/instalar">Ver todas as opções</a></p>
   </div>
+  <div class="ios-arrow" data-ios-arrow hidden aria-hidden="true">▼</div>
 </div>
 </body></html>`;
 }

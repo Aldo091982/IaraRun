@@ -98,7 +98,7 @@
   // Envio automático ao escolher o arquivo (ex.: foto de perfil)
   $$('input[type=file][data-autosubmit]').forEach((inp) => inp.addEventListener('change', () => { if (inp.files.length) inp.form.submit(); }));
 
-  // ---------- App instalável (PWA) ----------
+  // ---------- App instalável (PWA): Android, iPhone e computador ----------
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
   }
@@ -106,42 +106,80 @@
   const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
   const ua = navigator.userAgent;
   const isIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  const isIOSSafari = isIOS && /Safari/.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS|GSA/.test(ua);
+  const isAndroid = /Android/i.test(ua);
+  const inApp = /FBAN|FBAV|Instagram|Line\/|MicroMessenger|Snapchat|TikTok|WhatsApp|; wv\)/i.test(ua); // navegador embutido em outro app
+  const isIOSSafari = isIOS && /Safari/.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS|GSA/.test(ua) && !inApp;
+  const isPhone = /iPhone|iPod/.test(ua) || (isAndroid && /Mobile/.test(ua));
+  const mobile = isIOS || isAndroid;
   const banner = $('[data-install-banner]');
-  const sheet = $('[data-ios-sheet]');
-  const installBtns = $$('[data-install]');
+  const sheet = $('[data-install-sheet]');
+  const sheetBody = $('[data-install-sheet-body]');
+  const arrow = $('[data-ios-arrow]');
   let deferred = null;
-  const dismissedRecently = () => Number(store.get('install-dismissed') || 0) > Date.now() - 7 * 864e5;
-  const showInstall = (withBanner) => {
-    installBtns.forEach((b) => { b.hidden = false; });
-    if (banner && withBanner && !dismissedRecently() && !$('.cookie')) banner.hidden = false; // não disputa espaço com o aviso de cookies
-  };
-  if (!standalone) {
-    // Android/Chrome/Edge: o navegador avisa quando o app pode ser instalado
-    window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferred = e; showInstall(true); });
-    // iPhone/iPad: não há aviso automático; mostramos as instruções do Safari
-    if (isIOS) {
-      if (!isIOSSafari) { const hint = $('[data-install-hint]'); if (hint) hint.textContent = 'Abra este site no Safari para instalar na tela de início.'; }
-      showInstall(true);
-    }
+  const SHARE = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-4px"><path d="M12 3v12M8 7l4-4 4 4"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg>';
+  const copyBlock = (ghost) => `<p><button type="button" class="btn btn-block${ghost ? ' btn-ghost' : ''}" data-copy-url>Copiar endereço</button></p><p class="muted" data-copy-msg aria-live="polite"></p>`;
+  function sheetHtml(kind) {
+    const k = kind || (isIOS ? (isIOSSafari ? 'ios' : 'ios-other') : isAndroid ? (inApp ? 'android-inapp' : 'android') : 'desktop');
+    if (k === 'ios') return `<ol><li>Toque em <strong>Compartilhar</strong> ${SHARE} ${isPhone ? '(na barra de baixo; nas versões mais novas, toque antes em <strong>⋯</strong>)' : '(no alto da tela)'}.</li><li>Role e toque em <strong>Adicionar à Tela de Início</strong>.</li><li>Toque em <strong>Adicionar</strong>. O ícone aparece junto dos seus apps.</li></ol>`;
+    if (k === 'ios-other') return `<p>No iPhone, só o <strong>Safari</strong> instala sites na tela de início. Copie o endereço e cole no Safari (fora do WhatsApp, Instagram ou Chrome).</p>${copyBlock(false)}`;
+    if (k === 'android-inapp') return `<p>Você abriu o site dentro de outro aplicativo. Para instalar:</p><ol><li>Toque nos <strong>três pontinhos ⋮</strong> e em <strong>Abrir no navegador</strong> (ou <strong>Abrir no Chrome</strong>).</li><li>No Chrome, toque em <strong>⋮</strong> e em <strong>Instalar aplicativo</strong>.</li></ol>${copyBlock(true)}`;
+    if (k === 'android') return `<ol><li>Toque nos <strong>três pontinhos ⋮</strong> no canto de cima do Chrome.</li><li>Toque em <strong>Instalar aplicativo</strong> ou <strong>Adicionar à tela inicial</strong>.</li><li>Confirme em <strong>Instalar</strong>.</li></ol><p class="muted">Se a opção não aparecer, abra o endereço direto no Chrome.</p>`;
+    return '<p>No computador, use o ícone de instalar na barra de endereço do Chrome ou do Edge.</p><p>Para o celular, veja o passo a passo e o QR Code em <a href="/instalar">Instalar o app</a>.</p>';
   }
-  installBtns.forEach((b) => b.addEventListener('click', async () => {
+  function openSheet(kind) {
+    if (!sheet || !sheetBody) { location.href = '/instalar'; return; }
+    sheetBody.innerHTML = sheetHtml(kind);
+    const title = $('#install-sheet-title');
+    if (title) title.textContent = (kind || '').startsWith('ios') || (!kind && isIOS) ? 'Instalar no iPhone' : (kind || '').startsWith('android') || (!kind && isAndroid) ? 'Instalar no Android' : 'Instalar o app';
+    if (arrow) arrow.hidden = !((kind === 'ios' || (!kind && isIOSSafari)) && isPhone);
+    sheet.hidden = false;
+    const b = sheet.querySelector('[data-install-sheet-close]'); if (b) b.focus();
+  }
+  const closeSheet = () => { if (sheet) sheet.hidden = true; };
+  const dismissedRecently = () => Number(store.get('install-dismissed') || 0) > Date.now() - 7 * 864e5;
+  function refresh() {
+    $$('[data-install-now]').forEach((el) => { el.hidden = standalone || !deferred; });
+    $$('[data-install-done]').forEach((el) => { el.hidden = !standalone; });
+    $$('[data-os]').forEach((c) => c.classList.toggle('is-mine', c.dataset.os === (isIOS ? 'ios' : isAndroid ? 'android' : 'desktop')));
+    if (!banner) return;
+    banner.hidden = !(!standalone && (mobile || deferred) && !dismissedRecently() && !$('.cookie')); // não disputa espaço com o aviso de cookies
+    const cta = banner.querySelector('[data-install]'); if (cta) cta.textContent = deferred ? 'Instalar' : 'Como instalar';
+    const hint = $('[data-install-hint]'); if (hint && isIOS && !isIOSSafari) hint.textContent = 'Abra no Safari para instalar na tela de início.';
+  }
+  async function install() {
     if (deferred) {
       deferred.prompt();
       const choice = await deferred.userChoice.catch(() => null);
       deferred = null;
-      if (choice && choice.outcome === 'accepted') { if (banner) banner.hidden = true; installBtns.forEach((x) => { x.hidden = true; }); }
-    } else if (isIOS && sheet) {
-      sheet.hidden = false;
+      if (choice && choice.outcome === 'accepted' && banner) banner.hidden = true;
+      refresh();
+      return;
     }
-  }));
-  const closeBanner = $('[data-install-close]');
-  if (closeBanner) closeBanner.addEventListener('click', () => { banner.hidden = true; store.set('install-dismissed', String(Date.now())); });
-  const closeSheet = $('[data-ios-close]');
-  if (closeSheet) closeSheet.addEventListener('click', () => { sheet.hidden = true; });
-  if (sheet) sheet.addEventListener('click', (e) => { if (e.target === sheet) sheet.hidden = true; });
-  window.addEventListener('appinstalled', () => { if (banner) banner.hidden = true; installBtns.forEach((x) => { x.hidden = true; }); });
+    openSheet();
+  }
+  async function copyUrl(btn) {
+    const url = location.origin + location.pathname;
+    const msg = sheet && sheet.querySelector('[data-copy-msg]');
+    try { await navigator.clipboard.writeText(url); if (msg) msg.textContent = 'Endereço copiado. Abra o Safari (ou o Chrome) e cole na barra de endereço.'; btn.textContent = 'Copiado ✓'; } catch (e) { if (msg) msg.textContent = url; }
+  }
+  if (!standalone) window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferred = e; refresh(); });
+  window.addEventListener('appinstalled', () => { deferred = null; if (banner) banner.hidden = true; refresh(); });
+  document.addEventListener('click', (e) => {
+    const t = e.target.closest && e.target.closest('[data-install],[data-ios-guide],[data-install-sheet-close],[data-install-close],[data-copy-url]');
+    if (!t) { if (sheet && e.target === sheet) closeSheet(); return; }
+    if (t.matches('[data-install]')) { e.preventDefault(); install(); }
+    else if (t.matches('[data-ios-guide]')) openSheet('ios');
+    else if (t.matches('[data-install-sheet-close]')) closeSheet();
+    else if (t.matches('[data-install-close]')) { if (banner) banner.hidden = true; store.set('install-dismissed', String(Date.now())); }
+    else if (t.matches('[data-copy-url]')) copyUrl(t);
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && sheet && !sheet.hidden) closeSheet(); });
+  // iPhone/iPad: o guia aparece sozinho uma vez (como não há aviso automático do navegador)
+  if (isIOS && !standalone && !store.get('ios-guia-visto') && !$('.cookie')) {
+    setTimeout(() => { if (sheet && sheet.hidden) { openSheet(); store.set('ios-guia-visto', '1'); } }, 1500);
+  }
   if (standalone) document.documentElement.classList.add('is-app');
+  refresh();
 
   // Mascote do banner: botão de pausar/retomar a animação (lembrado neste navegador)
   const mPause = $("[data-mascote-pause]");

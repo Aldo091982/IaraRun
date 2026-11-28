@@ -105,6 +105,7 @@ async function createApp() {
   });
 
   app.use(require('./routes/auth'));
+  app.use(require('./routes/install'));
   app.use(require('./routes/public'));
   app.use(require('./routes/checkout'));
   app.use('/minha-conta', require('./routes/athlete'));

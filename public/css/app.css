@@ -790,3 +790,21 @@ body::after { right:0; background:
 .period-tabs a { padding:8px 14px; min-height:44px; display:inline-flex; align-items:center; border-radius:999px; border:1px solid var(--line); background:var(--surface); text-decoration:none; color:var(--text); font-weight:600; }
 .period-tabs a[aria-current=page] { background:var(--accent); border-color:var(--accent); color:#000; }
 .visits-chart { width:100%; height:auto; display:block; }
+
+/* ===== Instalar o app: página /instalar, folha de instruções e seta do Safari ===== */
+.install-page { margin-top:8px; }
+.install-head { display:flex; gap:16px; align-items:center; margin-bottom:12px; }
+.install-head img { border-radius:16px; flex:none; box-shadow:var(--shadow); }
+.install-head h1 { margin:0 0 .2em; }
+.install-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr)); gap:16px; }
+.install-os { display:flex; flex-direction:column; }
+.install-os ol { padding-left:20px; display:grid; gap:8px; margin:0 0 12px; }
+.install-os.is-mine { order:-1; border-top:6px solid var(--accent); }
+.install-os.is-mine h2::after { content:" · seu aparelho"; font-size:.8rem; font-weight:700; color:var(--muted); font-style:normal; text-transform:none; }
+.install-qr { width:200px; max-width:100%; margin:6px auto 10px; background:#fff; padding:8px; border-radius:10px; box-shadow:var(--shadow); }
+.install-qr svg { display:block; width:100%; height:auto; }
+.ios-sheet { flex-direction:column; align-items:center; }
+.ios-arrow { color:#fff; font-size:34px; line-height:1; margin-top:8px; animation:ios-arrow 1s ease-in-out infinite; }
+@keyframes ios-arrow { 50% { transform:translateY(8px); } }
+@media (prefers-reduced-motion: reduce) { .ios-arrow { animation:none; } }
+.is-app .install-link { display:none; }
