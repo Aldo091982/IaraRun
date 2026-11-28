@@ -49,13 +49,14 @@ r.get('/e/:slug/inscricao', requireUser, async (req, res) => {
   const ev = await loadPublicEvent(req);
   if (await publicStatus(ev) !== 'open') { res.flash('error', 'As inscrições deste evento não estão abertas.'); return res.redirect(303, `/e/${ev.slug}`); }
   const n = Math.max(1, Math.min(10, Number(req.query.n) || 1));
-  res.page({ title: `Inscrição — ${ev.name}`, body: await inscricaoForm(req, ev, n) });
+  const coupon = typeof req.query.cupom === 'string' ? req.query.cupom.trim().slice(0, 40) : '';
+  res.page({ title: `Inscrição — ${ev.name}`, ...require('../lib/share').eventMeta(ev, `/e/${ev.slug}/inscricao`), body: await inscricaoForm(req, ev, n, { coupon }) });
 });
 async function inscricaoForm(req, ev, n, { values = [], extrasV = {}, errors = [], coupon = '' } = {}) {
   const variants = await db.all('SELECT v.*, p.name, p.price_cents FROM product_variants v JOIN products p ON p.id=v.product_id WHERE p.event_id=? AND p.active=1', ev.id);
   return html`<section><p><a href="/e/${ev.slug}">← ${ev.name}</a></p><h1>Inscrição</h1><p>${fmtDate(ev.start_utc, ev.timezone)} · ${ev.city}/${ev.state}</p>
   ${errorsBox(errors)}
-  <p>Inscrições neste pedido: ${[1, 2, 3, 4, 5].map((k) => (k === n ? html`<strong>${k}</strong> ` : html`<a href="?n=${k}">${k}</a> `))} ${tip('Inscrições em grupo: adicione vários participantes no mesmo pedido. Cupons de grupo exigem um mínimo de inscrições.')}</p>
+  <p>Inscrições neste pedido: ${[1, 2, 3, 4, 5].map((k) => (k === n ? html`<strong>${k}</strong> ` : html`<a href="?n=${k}${coupon ? `&cupom=${encodeURIComponent(coupon)}` : ''}">${k}</a> `))} ${tip('Inscrições em grupo: adicione vários participantes no mesmo pedido. Cupons de grupo exigem um mínimo de inscrições.')}</p>
   <form method="post" action="/e/${ev.slug}/inscricao?n=${n}" novalidate>${csrf(req)}
   ${await Promise.all(Array.from({ length: n }, (_, i) => participantBlock(ev, i, req.user, values[i] || {})))}
   ${variants.length ? html`<fieldset class="card"><legend>Produtos extras (opcional)</legend><p class="muted">Itens adicionais com retirada junto ao kit. Não geram nova inscrição.</p>${await Promise.all(variants.map(async (v) => { const left = v.stock - await counts.variant(v.id); return field(`x[v${v.id}]`, `${v.name} — ${v.label} (${brl(v.price_cents)})${left <= 0 ? ' — esgotado' : ''}`, { type: 'number', value: extrasV[`v${v.id}`] || 0, attrs: `min="0" max="${Math.max(0, Math.min(10, left))}" ${left <= 0 ? 'disabled' : ''}`, id: `x-${v.id}` }); }))}</fieldset>` : ''}
@@ -73,6 +74,9 @@ r.post('/e/:slug/inscricao', requireUser, async (req, res) => {
   try {
     const order = await createOrder({ user: req.user, eventId: ev.id, participants: parts, extras, couponCode: req.body.coupon, acceptRegulation: !!req.body.accept, req });
     // atualiza perfil do atleta com dados informados para o participante 1 (se ausentes)
+    // pedido feito a partir de um link de divulgação (cookie gravado em /l/:code)
+    const sl = Number(req.cookies.share_link) || 0;
+    if (sl) await db.run('UPDATE orders SET share_link_id=? WHERE id=? AND EXISTS (SELECT 1 FROM share_links WHERE id=? AND event_id=?)', sl, order.id, sl, ev.id);
     const p0 = parts[0];
     await db.run('UPDATE users SET cpf=COALESCE(cpf,?), birth_date=COALESCE(birth_date,?), gender=COALESCE(gender,?) WHERE id=?', String(p0.cpf || '').replace(/\D/g, '') || null, p0.birth_date || null, p0.gender || null, req.user.id);
     res.redirect(303, `/pedido/${order.code}`);

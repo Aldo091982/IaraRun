@@ -9,12 +9,14 @@ const { ORG_STATUS, ownerOf, refreshStatus } = require('../lib/orgs');
 const { publicStatus, PUBLIC_STATUS } = require('../lib/events');
 const { MODE_LABEL } = require('../lib/payments');
 const { audit, sendMail, settings, DEFAULT_SETTINGS } = require('../lib/core');
-const { requireAdmin, privatePath } = require('../lib/guards');
+const { requireAdmin, privatePath, upload, checkFile, store, csrfAfterMultipart } = require('../lib/guards');
+const { zonedToUtc, utcToZonedInput } = require('../lib/util');
+const { safeLink } = require('../lib/share');
 const { csrf, field, badge, table, tip } = require('../views/layout');
 
 const r = express.Router();
 r.use(requireAdmin);
-const nav = (active) => html`<h1>Administração</h1><nav class="subnav" aria-label="Administração">${[['/admin', 'Visão geral'], ['/admin/organizadores', 'Organizadores'], ['/admin/usuarios', 'Usuários'], ['/admin/eventos', 'Eventos'], ['/admin/suporte', 'Suporte'], ['/admin/parametros', 'Parâmetros'], ['/admin/integracoes', 'Integrações'], ['/admin/mensagens', 'Mensagens'], ['/admin/auditoria', 'Auditoria']].map(([h, l]) => html`<a href="${h}" ${active === h ? raw('aria-current="page"') : ''}>${l}</a>`)}</nav>`;
+const nav = (active) => html`<h1>Administração</h1><nav class="subnav" aria-label="Administração">${[['/admin', 'Visão geral'], ['/admin/organizadores', 'Organizadores'], ['/admin/usuarios', 'Usuários'], ['/admin/eventos', 'Eventos'], ['/admin/suporte', 'Suporte'], ['/admin/banners', 'Banners'], ['/admin/parametros', 'Parâmetros'], ['/admin/integracoes', 'Integrações'], ['/admin/mensagens', 'Mensagens'], ['/admin/auditoria', 'Auditoria']].map(([h, l]) => html`<a href="${h}" ${active === h ? raw('aria-current="page"') : ''}>${l}</a>`)}</nav>`;
 
 r.get('/', async (req, res) => {
   const c = await db.one(`SELECT (SELECT COUNT(*) FROM users) users, (SELECT COUNT(*) FROM organizations) orgs, (SELECT COUNT(*) FROM organizations WHERE status='verification_pending') pending,
@@ -285,6 +287,73 @@ r.post('/mensagens/reenviar', async (req, res) => {
   res.flash('info', 'Mensagens com falha voltaram para a fila de envio.');
   res.redirect(303, '/admin/mensagens');
 });
+// ---------- Banners da página inicial ----------
+const TZ = 'America/Sao_Paulo';
+const bannerState = (b, now = new Date().toISOString()) => (!b.active ? ['Inativo', 'muted'] : b.starts_utc && b.starts_utc > now ? ['Agendado', 'info'] : b.ends_utc && b.ends_utc <= now ? ['Encerrado', 'muted'] : ['No ar', 'ok']);
+function bannerForm(req, b = {}) {
+  const action = b.id ? `/admin/banners/${b.id}` : '/admin/banners';
+  return html`<form method="post" action="${action}" enctype="multipart/form-data" class="card" novalidate>${csrf(req)}<h2>${b.id ? 'Editar banner' : 'Novo banner'}</h2>
+    <div class="field"><label for="hb-img">Imagem${b.id ? '' : raw(' <span class="req" aria-hidden="true">*</span>')}</label><input type="file" id="hb-img" name="image" accept="image/png,image/jpeg,image/webp" data-preview="hb-prev" ${b.id ? '' : 'required'}><small class="hint">JPG, PNG ou WEBP até 3 MB. Recomendado 1600×600 (proporção 8:3); o texto fica sobre a parte de baixo.</small>
+    <img id="hb-prev" class="cover-prev" alt="Prévia do banner" ${b.image_path ? raw(`src="/media/${b.image_path}"`) : raw('hidden')}></div>
+    <div class="row">${field('title', 'Título', { value: b.title, required: true, attrs: 'maxlength="80"', id: 'hb-title' })}${field('subtitle', 'Subtítulo (opcional)', { value: b.subtitle, attrs: 'maxlength="140"', id: 'hb-sub' })}</div>
+    <div class="row">${field('link', 'Link (opcional)', { value: b.link, id: 'hb-link', placeholder: '/e/minha-corrida ou https://…', hint: 'Caminho interno começando com "/" ou endereço https://.' })}${field('button_text', 'Texto do botão', { value: b.button_text, id: 'hb-btn', placeholder: 'Inscreva-se', attrs: 'maxlength="30"' })}</div>
+    <div class="row">${field('starts_local', 'Início (opcional)', { type: 'datetime-local', value: utcToZonedInput(b.starts_utc, TZ), id: 'hb-start', hint: 'Horário de Brasília.' })}${field('ends_local', 'Fim (opcional)', { type: 'datetime-local', value: utcToZonedInput(b.ends_utc, TZ), id: 'hb-end' })}${field('sort', 'Ordem', { type: 'number', value: b.sort ?? '', id: 'hb-sort', attrs: 'min="0"' })}</div>
+    ${field('active', 'Ativo', { type: 'checkbox', value: b.id ? b.active : 1, id: 'hb-active' })}
+    <div class="actions"><button class="btn">${b.id ? 'Salvar alterações' : 'Cadastrar banner'}</button>${b.id ? html` <a class="btn btn-ghost" href="/admin/banners">Cancelar</a>` : ''}</div></form>`;
+}
+r.get('/banners', async (req, res) => {
+  const list = await db.all('SELECT * FROM home_banners ORDER BY sort, id');
+  const editing = req.query.editar ? list.find((b) => Number(b.id) === Number(req.query.editar)) : null;
+  res.page({ title: 'Banners', wide: true, body: html`${nav('/admin/banners')}${tip('Os banners ativos e dentro do período aparecem em carrossel na página inicial, logo abaixo da busca. Sem banners no ar, a área não aparece.')}
+  ${table(['', 'Banner', 'Link', 'Período', 'Situação', 'Ordem', ''], list.map((b, i) => { const [l, t] = bannerState(b); return [html`<img class="banner-thumb" src="/media/${b.image_path}" alt="">`, html`<strong>${b.title}</strong>${b.subtitle ? html`<br><span class="muted">${b.subtitle}</span>` : ''}`, b.link || '—', `${b.starts_utc ? fmtDateTime(b.starts_utc, TZ) : 'Imediato'} – ${b.ends_utc ? fmtDateTime(b.ends_utc, TZ) : 'sem fim'}`, badge(l, t),
+    html`<form method="post" action="/admin/banners/${b.id}/mover" class="inline">${csrf(req)}<button class="btn btn-ghost btn-sm" name="dir" value="up" ${i === 0 ? 'disabled' : ''} aria-label="Subir ${b.title}">↑</button><button class="btn btn-ghost btn-sm" name="dir" value="down" ${i === list.length - 1 ? 'disabled' : ''} aria-label="Descer ${b.title}">↓</button></form>`,
+    html`<div class="row-actions"><a href="/admin/banners?editar=${b.id}#hb-title" aria-label="Editar banner ${b.title}">Editar</a><form method="post" action="/admin/banners/${b.id}/status" class="inline">${csrf(req)}<button class="linklike" aria-label="${b.active ? 'Desativar' : 'Ativar'} banner ${b.title}">${b.active ? 'Desativar' : 'Ativar'}</button></form><form method="post" action="/admin/banners/${b.id}/excluir" class="inline" data-confirm="Excluir o banner ${b.title}?">${csrf(req)}<button class="linklike danger" aria-label="Excluir banner ${b.title}">Excluir</button></form></div>`]; }), { emptyMsg: 'Nenhum banner cadastrado.' })}
+  ${bannerForm(req, editing || {})}` });
+});
+function bannerData(req, cur = {}) {
+  const b = req.body;
+  const title = String(b.title || '').trim().slice(0, 80);
+  if (!title) throw new UserError('Informe o título do banner.');
+  const starts = zonedToUtc(b.starts_local, TZ), ends = zonedToUtc(b.ends_local, TZ);
+  if (starts && ends && ends <= starts) throw new UserError('O fim deve ser depois do início.');
+  const img = checkFile(req.file, ['image/png', 'image/jpeg', 'image/webp'], 'Imagem');
+  if (!img && !cur.image_path) throw new UserError('Envie a imagem do banner.');
+  return { image_path: img ? store(img, { isPrivate: false }) : cur.image_path, title, subtitle: String(b.subtitle || '').trim().slice(0, 140) || null, link: safeLink(b.link), button_text: String(b.button_text || '').trim().slice(0, 30) || null,
+    starts_utc: starts, ends_utc: ends, active: b.active ? 1 : 0, sort: b.sort !== undefined && b.sort !== '' ? Math.max(0, Number(b.sort) || 0) : cur.sort ?? null };
+}
+const bannerUpload = [upload(3).single('image'), (req, res, next) => ((req.headers['content-type'] || '').startsWith('multipart') ? csrfAfterMultipart(req, res, next) : next())];
+r.post('/banners', ...bannerUpload, async (req, res) => {
+  const d = bannerData(req);
+  if (d.sort == null) d.sort = (await db.one('SELECT COALESCE(MAX(sort),0)+1 n FROM home_banners')).n;
+  const id = Number((await db.run('INSERT INTO home_banners(image_path,title,subtitle,link,button_text,starts_utc,ends_utc,active,sort,created_by) VALUES(?,?,?,?,?,?,?,?,?,?)', d.image_path, d.title, d.subtitle, d.link, d.button_text, d.starts_utc, d.ends_utc, d.active, d.sort, req.user.id)).lastInsertRowid);
+  await audit(req, 'admin.home_banner.created', { entity: 'home_banner', entityId: id, detail: { title: d.title } });
+  res.flash('success', 'Banner cadastrado.');
+  res.redirect(303, '/admin/banners');
+});
+const loadBanner = async (req) => { const b = await db.one('SELECT * FROM home_banners WHERE id=?', Number(req.params.id)); if (!b) throw new NotFound('Banner não encontrado.'); return b; };
+r.post('/banners/:id', ...bannerUpload, async (req, res) => {
+  const cur = await loadBanner(req); const d = bannerData(req, cur);
+  await db.run('UPDATE home_banners SET image_path=?, title=?, subtitle=?, link=?, button_text=?, starts_utc=?, ends_utc=?, active=?, sort=?, updated_at=? WHERE id=?', d.image_path, d.title, d.subtitle, d.link, d.button_text, d.starts_utc, d.ends_utc, d.active, d.sort ?? 0, nowIso(), cur.id);
+  await audit(req, 'admin.home_banner.updated', { entity: 'home_banner', entityId: cur.id, detail: { title: d.title } });
+  res.flash('success', 'Banner atualizado.');
+  res.redirect(303, '/admin/banners');
+});
+r.post('/banners/:id/:acao', async (req, res) => {
+  const b = await loadBanner(req); const acao = req.params.acao;
+  if (acao === 'status') await db.run('UPDATE home_banners SET active=?, updated_at=? WHERE id=?', b.active ? 0 : 1, nowIso(), b.id);
+  else if (acao === 'excluir') await db.run('DELETE FROM home_banners WHERE id=?', b.id);
+  else if (acao === 'mover') await db.tx(async () => {
+    const list = await db.all('SELECT id FROM home_banners ORDER BY sort, id');
+    const i = list.findIndex((x) => Number(x.id) === Number(b.id)); const j = req.body.dir === 'up' ? i - 1 : i + 1;
+    if (j >= 0 && j < list.length) [list[i], list[j]] = [list[j], list[i]];
+    for (const [k, x] of list.entries()) await db.run('UPDATE home_banners SET sort=? WHERE id=?', k + 1, x.id);
+  });
+  else throw new UserError('Ação inválida.');
+  await audit(req, `admin.home_banner.${{ status: b.active ? 'deactivated' : 'activated', excluir: 'deleted', mover: 'moved' }[acao]}`, { entity: 'home_banner', entityId: b.id, detail: { title: b.title } });
+  res.flash('success', { status: b.active ? 'Banner desativado.' : 'Banner ativado.', excluir: 'Banner excluído.', mover: 'Ordem atualizada.' }[acao]);
+  res.redirect(303, '/admin/banners');
+});
+
 r.get('/auditoria', async (req, res) => {
   const q = req.query;
   const where = []; const p = [];

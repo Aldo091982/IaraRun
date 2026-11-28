@@ -600,6 +600,54 @@ const migrations = [
 )`,
   `CREATE INDEX kit_stock_moves_event ON kit_stock_moves(event_id, id)`,
 ],
+// 006 divulgação: banner e texto de compartilhamento, banners do evento e da página inicial, links rápidos
+[
+  `ALTER TABLE events ADD COLUMN share_banner_path TEXT`,
+  `ALTER TABLE events ADD COLUMN share_text TEXT`,
+  `CREATE TABLE event_banners (
+  id BIGSERIAL PRIMARY KEY,
+  event_id BIGINT NOT NULL,
+  image_path TEXT NOT NULL,
+  title TEXT,
+  sort BIGINT NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (${NOW})
+)`,
+  `CREATE INDEX event_banners_event ON event_banners(event_id, sort, id)`,
+  `CREATE TABLE home_banners (
+  id BIGSERIAL PRIMARY KEY,
+  image_path TEXT NOT NULL,
+  title TEXT NOT NULL,
+  subtitle TEXT,
+  link TEXT,
+  button_text TEXT,
+  starts_utc TEXT,
+  ends_utc TEXT,
+  active BIGINT NOT NULL DEFAULT 1,
+  sort BIGINT NOT NULL DEFAULT 0,
+  created_by BIGINT,
+  created_at TEXT NOT NULL DEFAULT (${NOW}),
+  updated_at TEXT
+)`,
+  `CREATE TABLE share_links (
+  id BIGSERIAL PRIMARY KEY,
+  event_id BIGINT NOT NULL,
+  code TEXT NOT NULL UNIQUE,
+  label TEXT NOT NULL,
+  destination TEXT NOT NULL DEFAULT 'event',
+  coupon_code TEXT,
+  utm_source TEXT,
+  utm_medium TEXT,
+  utm_campaign TEXT,
+  clicks BIGINT NOT NULL DEFAULT 0,
+  active BIGINT NOT NULL DEFAULT 1,
+  is_default BIGINT NOT NULL DEFAULT 0,
+  created_by BIGINT,
+  created_at TEXT NOT NULL DEFAULT (${NOW})
+)`,
+  `CREATE INDEX share_links_event ON share_links(event_id, id)`,
+  `ALTER TABLE orders ADD COLUMN share_link_id BIGINT`,
+  `CREATE INDEX orders_share_link ON orders(share_link_id) WHERE share_link_id IS NOT NULL`,
+],
 ];
 
 let pool = null;

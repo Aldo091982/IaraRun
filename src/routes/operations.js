@@ -13,6 +13,8 @@ const results = require('../lib/results');
 const { audit, sendMail } = require('../lib/core');
 const { requireOrg, upload, csrfAfterMultipart } = require('../lib/guards');
 const { csrf, field, badge, table, tip, empty, errorsBox } = require('../views/layout');
+const share = require('../lib/share');
+const QRCode = require('qrcode');
 
 const r = express.Router();
 r.use((req, res, next) => (req.path.startsWith('/cadastro') ? next('router') : next()));
@@ -22,7 +24,7 @@ const REG_STATUS = { reserved: ['Reservada (aguardando pagamento)', 'warn'], con
 const REQ_TYPE = { cancel: 'Cancelamento com reembolso', modality: 'Troca de modalidade', shirt: 'Troca de camiseta', transfer: 'Transferência de titularidade' };
 async function ev(req, p) { const e = await eventForOrg(Number(req.params.id), req.org.id); if (p) assertCan(req.member, p, e.id); else if (req.member.eventIds && !req.member.eventIds.includes(e.id)) assertCan(req.member, '__none__', e.id); return e; }
 const tabs = async (req, e, active) => html`<p><a href="/organizador/eventos">← Eventos</a></p><div class="org-head"><div><h1>${e.name}</h1><p class="muted">${fmtDateTime(e.start_utc, e.timezone)} · ${e.city || ''}/${e.state || ''}</p></div>${badge(PUBLIC_STATUS[await publicStatus(e)].label, PUBLIC_STATUS[await publicStatus(e)].tone)}</div>
-<nav class="subnav" aria-label="Evento">${[['', 'Visão geral', null], ['/inscritos', 'Inscritos', 'registrations'], ['/solicitacoes', 'Solicitações', 'registrations'], ['/comunicacao', 'Comunicação', 'communication'], ['/checkin', 'Kits e check-in', 'kits'], ['/estoque', 'Estoque do kit', 'kits'], ['/resultados', 'Resultados', 'timing']].filter(([, , p]) => !p || can(req.member, p, e.id)).map(([h, l]) => html`<a href="/organizador/eventos/${e.id}${h}" ${active === h ? raw('aria-current="page"') : ''}>${l}</a>`)}</nav>`;
+<nav class="subnav" aria-label="Evento">${[['', 'Visão geral', null], ['/inscritos', 'Inscritos', 'registrations'], ['/solicitacoes', 'Solicitações', 'registrations'], ['/comunicacao', 'Comunicação', 'communication'], ['/divulgacao', 'Divulgação', 'communication'], ['/checkin', 'Kits e check-in', 'kits'], ['/estoque', 'Estoque do kit', 'kits'], ['/resultados', 'Resultados', 'timing']].filter(([, , p]) => !p || can(req.member, p, e.id)).map(([h, l]) => html`<a href="/organizador/eventos/${e.id}${h}" ${active === h ? raw('aria-current="page"') : ''}>${l}</a>`)}</nav>`;
 
 r.get('/eventos/:id', async (req, res) => {
   const e = await ev(req); const s = await eventStats(e.id);
@@ -139,6 +141,72 @@ r.post('/eventos/:id/excecoes/:xid', async (req, res) => {
 });
 
 // ---------- Comunicação ----------
+// ---------- Divulgação: links rápidos com banner e descrição ----------
+const PRESETS = {
+  instagram: { label: 'Instagram', utm_source: 'instagram', utm_medium: 'social' },
+  whatsapp: { label: 'WhatsApp', utm_source: 'whatsapp', utm_medium: 'mensagem' },
+  facebook: { label: 'Facebook', utm_source: 'facebook', utm_medium: 'social' },
+  assessoria: { label: 'Assessoria esportiva', utm_source: 'assessoria', utm_medium: 'parceria' },
+  cartaz: { label: 'Cartaz / QR Code', utm_source: 'cartaz', utm_medium: 'qrcode' },
+};
+const link404 = () => new UserError('Link não encontrado.', 404);
+r.get('/eventos/:id/divulgacao', async (req, res) => {
+  const e = await ev(req, 'communication');
+  await share.defaultLink(e, req.user.id);
+  const links = await db.all(`SELECT l.*, (SELECT COUNT(*) FROM registrations g JOIN orders o ON o.id=g.order_id WHERE o.share_link_id=l.id AND g.status='confirmed') regs
+    FROM share_links l WHERE l.event_id=? ORDER BY l.is_default DESC, l.id`, e.id);
+  const coupons = await db.all('SELECT code FROM coupons WHERE event_id=? AND active=1 ORDER BY code', e.id);
+  const meta = share.eventMeta(e); const text = share.shortText(e);
+  const host = new URL(require('../config').baseUrl).host;
+  const published = e.status !== 'draft';
+  res.page({ title: 'Divulgação', wide: true, body: html`${await tabs(req, e, '/divulgacao')}
+  ${published ? '' : html`<div class="alert alert-warn">O evento ainda é um rascunho: os links só funcionam depois da publicação.</div>`}
+  <div class="share-top"><section class="card"><h2>Como o link aparece no WhatsApp</h2>
+    <figure class="wa-preview"><figcaption class="sr-only">Prévia do link no WhatsApp</figcaption><div class="wa-bubble"><div class="wa-card"><img src="${meta.image}" alt="" loading="lazy"><div class="wa-card-text"><strong>${e.name}</strong><span>${text}</span><small>${host}</small></div></div><p class="wa-link">${share.shortUrl(links[0])}</p></div></figure>
+    <p class="muted">Banner: ${e.share_banner_path ? 'banner de compartilhamento' : e.cover_path ? 'capa do evento (cadastre um banner 1200×630 para melhor resultado)' : 'imagem padrão da plataforma'}. <a href="/organizador/eventos/${e.id}/editar?etapa=1">Alterar banner e texto</a></p>
+    <p class="muted">Depois de trocar o banner, o WhatsApp e o Facebook podem levar algumas horas para atualizar prévias já enviadas.</p></section>
+  <section class="card"><h2>Criar link rápido</h2><p>Use um link para cada canal e veja de onde vêm os cliques e as inscrições.</p>
+    <form method="post" action="/organizador/eventos/${e.id}/divulgacao" class="quick-presets">${csrf(req)}<p class="hint">Sugestões rápidas (cria na hora):</p><div class="chip-row">${Object.entries(PRESETS).map(([k, p]) => html`<button class="btn btn-ghost btn-sm" name="preset" value="${k}">${p.label}</button>`)}</div></form>
+    <details ${req.query.novo ? 'open' : ''}><summary>Personalizar link</summary><form method="post" action="/organizador/eventos/${e.id}/divulgacao" novalidate>${csrf(req)}
+    <div class="row">${field('label', 'Nome do link', { required: true, placeholder: 'Ex.: Stories do Instagram', attrs: 'maxlength="60"', id: 'sl-label' })}${field('destination', 'Abrir em', { options: [['event', 'Página do evento'], ['registration', 'Formulário de inscrição']], id: 'sl-dest' })}</div>
+    ${field('coupon_code', 'Cupom pré-preenchido (opcional)', { id: 'sl-coupon', options: [['', 'Nenhum'], ...coupons.map((c) => [c.code, c.code])], hint: coupons.length ? 'O cupom já vem preenchido na inscrição.' : 'Cadastre cupons na etapa Pagamentos do evento.' })}
+    <div class="row">${field('utm_source', 'utm_source (opcional)', { id: 'sl-src', placeholder: 'instagram' })}${field('utm_medium', 'utm_medium', { id: 'sl-med', placeholder: 'social' })}${field('utm_campaign', 'utm_campaign', { id: 'sl-camp', placeholder: 'lote-1' })}</div>
+    <button class="btn">Criar link</button></form></details></section></div>
+  <section class="card"><h2>Seus links</h2>${links.length ? html`<ul class="share-links">${links.map((l) => { const url = share.shortUrl(l); return html`<li class="share-link ${l.active ? '' : 'is-off'}">
+    <div class="sl-head"><strong>${l.label}</strong> ${l.is_default ? badge('Padrão', 'info') : ''} ${l.active ? '' : badge('Desativado', 'muted')}
+      <span class="muted">${l.destination === 'registration' ? 'Abre a inscrição' : 'Abre a página do evento'}${l.coupon_code ? ` · cupom ${l.coupon_code}` : ''}${l.utm_source ? ` · ${[l.utm_source, l.utm_medium, l.utm_campaign].filter(Boolean).join(' / ')}` : ''}</span></div>
+    <div class="sl-url"><input value="${url}" readonly aria-label="Link curto ${l.label}" onfocus="this.select()"><button type="button" class="btn btn-sm" data-copy="${url}">Copiar</button></div>
+    <div class="sl-stats"><span><strong>${String(l.clicks)}</strong> clique(s)</span><span><strong>${String(l.regs)}</strong> inscrição(ões) confirmada(s)</span></div>
+    ${l.active ? html`<div class="share-buttons" role="group" aria-label="Compartilhar ${l.label}">${share.shareTargets(url, e.name, text).map(([k, lb, href]) => html`<a class="share-btn share-${k}" href="${href}" rel="noopener" target="_blank">${lb}</a>`)}
+      <a class="share-btn" href="/organizador/eventos/${e.id}/divulgacao/${l.id}/qr.png" download="qrcode-${l.code}.png">QR Code (PNG)</a></div>` : ''}
+    <form method="post" action="/organizador/eventos/${e.id}/divulgacao/${l.id}/status" class="inline">${csrf(req)}<button class="linklike ${l.active ? 'danger' : ''}">${l.active ? 'Desativar link' : 'Reativar link'}</button></form></li>`; })}</ul>` : empty('Nenhum link criado.')}
+  <p class="muted">Cliques contam uma vez a cada 30 minutos por pessoa; robôs das redes que geram a prévia não contam. Inscrições contam quando o pedido feito a partir do link é confirmado.</p></section>` });
+});
+r.post('/eventos/:id/divulgacao', async (req, res) => {
+  const e = await ev(req, 'communication');
+  const data = PRESETS[req.body.preset] ? { ...PRESETS[req.body.preset], utm_campaign: e.slug.slice(0, 60) } : req.body;
+  const l = await share.createLink(e, data, req.user.id);
+  await audit(req, 'share_link.created', { orgId: req.org.id, entity: 'event', entityId: e.id, detail: { link: l.id, code: l.code, label: l.label } });
+  res.flash('success', `Link "${l.label}" criado: ${share.shortUrl(l)}`);
+  res.redirect(303, `/organizador/eventos/${e.id}/divulgacao`);
+});
+r.post('/eventos/:id/divulgacao/:lid/status', async (req, res) => {
+  const e = await ev(req, 'communication');
+  const l = await db.one('SELECT * FROM share_links WHERE id=? AND event_id=?', Number(req.params.lid), e.id);
+  if (!l) throw link404();
+  await db.run('UPDATE share_links SET active=? WHERE id=?', l.active ? 0 : 1, l.id);
+  await audit(req, l.active ? 'share_link.deactivated' : 'share_link.activated', { orgId: req.org.id, entity: 'event', entityId: e.id, detail: { link: l.id } });
+  res.flash('success', l.active ? 'Link desativado: quem abrir verá uma página de link indisponível.' : 'Link reativado.');
+  res.redirect(303, `/organizador/eventos/${e.id}/divulgacao`);
+});
+r.get('/eventos/:id/divulgacao/:lid/qr.png', async (req, res) => {
+  const e = await ev(req, 'communication');
+  const l = await db.one('SELECT * FROM share_links WHERE id=? AND event_id=?', Number(req.params.lid), e.id);
+  if (!l) throw link404();
+  const png = await QRCode.toBuffer(share.shortUrl(l), { type: 'png', width: 1024, margin: 2, errorCorrectionLevel: 'M', color: { dark: '#2a0f33', light: '#ffffff' } });
+  res.type('png').attachment(`qrcode-${e.slug}-${l.code}.png`).set('Cache-Control', 'private, no-store').send(png);
+});
+
 r.get('/eventos/:id/comunicacao', async (req, res) => {
   const e = await ev(req, 'communication'); const mods = await db.all('SELECT id,name FROM modalities WHERE event_id=?', e.id);
   const sent = await db.all("SELECT * FROM audit_log WHERE org_id=? AND action='communication.sent' AND entity_id=? ORDER BY id DESC LIMIT 20", req.org.id, String(e.id));

@@ -41,6 +41,19 @@ function itemsTable(req, ev, type, headers, rows) {
   return table([...headers, ''], rows.map((x) => [...x.cells, html`<form method="post" action="/organizador/eventos/${ev.id}/itens/${type}/${x.id}/remover" class="inline">${csrf(req)}<button class="linklike danger" aria-label="Remover">Remover</button></form>`]), { emptyMsg: 'Nenhum item cadastrado.' });
 }
 
+/** Banners da página do evento (até 5), com título opcional, ordem e remoção. */
+const MAX_BANNERS = 5;
+async function bannersBlock(req, ev) {
+  const list = await db.all('SELECT * FROM event_banners WHERE event_id=? ORDER BY sort, id', ev.id);
+  const base = `/organizador/eventos/${ev.id}/banners`;
+  return html`<section class="card banners-admin" id="banners"><h2>Banners da página do evento</h2>
+  <p class="muted">Aparecem em carrossel na página pública do evento (ex.: patrocinadores, kit, percurso). Até ${MAX_BANNERS} imagens, proporção 16:9 ou 3:1.</p>
+  ${list.length ? html`<ul class="banner-list">${list.map((b, i) => html`<li><img src="/media/${b.image_path}" alt="" loading="lazy"><div class="banner-info"><strong>${b.title || 'Sem título'}</strong><span class="muted">Posição ${i + 1} de ${list.length}</span></div>
+    <div class="banner-actions"><form method="post" action="${base}/${b.id}/mover" class="inline">${csrf(req)}<button class="btn btn-ghost btn-sm" name="dir" value="up" ${i === 0 ? 'disabled' : ''} aria-label="Subir ${b.title || `banner ${i + 1}`}">↑</button><button class="btn btn-ghost btn-sm" name="dir" value="down" ${i === list.length - 1 ? 'disabled' : ''} aria-label="Descer ${b.title || `banner ${i + 1}`}">↓</button></form>
+    <form method="post" action="${base}/${b.id}/remover" class="inline" data-confirm="Remover este banner?">${csrf(req)}<button class="btn btn-ghost btn-sm danger" aria-label="Remover ${b.title || `banner ${i + 1}`}">Remover</button></form></div></li>`)}</ul>` : empty('Nenhum banner cadastrado.')}
+  ${list.length < MAX_BANNERS ? html`<form method="post" action="${base}" enctype="multipart/form-data" class="subform">${csrf(req)}<div class="row"><div class="field"><label for="banner-img">Imagem do banner <span class="req" aria-hidden="true">*</span></label><input type="file" id="banner-img" name="image" accept="image/png,image/jpeg,image/webp" required><small class="hint">JPG, PNG ou WEBP até 3 MB.</small></div>${field('title', 'Título (opcional, usado como texto alternativo)', { id: 'banner-title', attrs: 'maxlength="80"' })}</div><button class="btn btn-sm">Adicionar banner</button></form>` : html`<p class="muted">Limite de ${MAX_BANNERS} banners atingido. Remova um para adicionar outro.</p>`}</section>`;
+}
+
 async function stepForm(req, ev, step, extra = {}) {
   const v = ev || {};
   const nav = html`<div class="wizard-nav">${step > 1 && ev ? html`<a class="btn btn-ghost" href="/organizador/eventos/${ev.id}/editar?etapa=${step - 1}">Voltar</a>` : ''}<button class="btn btn-ghost" name="acao" value="salvar">Salvar rascunho</button><button class="btn" name="acao" value="avancar">Salvar e avançar</button></div>`;
@@ -49,13 +62,20 @@ async function stepForm(req, ev, step, extra = {}) {
   const modOpts = [['', 'Todas as modalidades'], ...mods.map((m) => [m.id, m.name])];
   const sub = (type, inner) => html`<form method="post" action="/organizador/eventos/${ev.id}/itens/${type}" class="subform card">${csrf(req)}${inner}<button class="btn btn-sm">Adicionar</button></form>`;
   switch (step) {
-    case 1: return html`<form method="post" action="${action}" novalidate>${csrf(req)}
+    case 1: return html`<form method="post" action="${action}" novalidate ${ev ? raw('enctype="multipart/form-data"') : ''}>${csrf(req)}
       ${field('name', 'Nome do evento', { value: v.name, required: true })}
       ${field('description', 'Descrição', { type: 'textarea', rows: 6, value: v.description, required: true, hint: 'Apresente a prova, público, programação e diferenciais. Mínimo 30 caracteres.' })}
       <div class="row">${field('sport', 'Modalidade esportiva', { value: v.sport, options: SPORTS })}${field('start_local', 'Data e horário da largada', { type: 'datetime-local', value: v.start_local, required: true })}${field('timezone', 'Fuso horário do evento', { value: v.timezone || 'America/Sao_Paulo', options: TIMEZONES.map((t) => [t, tzLabel(t)]) })}</div>
       ${field('capacity', 'Limite total de inscritos (opcional)', { type: 'number', value: v.capacity, attrs: 'min="1"', hint: 'Além dos limites por modalidade e por lote.' })}
-      ${ev ? html`<div class="field"><label for="cover">Imagem de capa</label><input type="file" id="cover" name="cover" accept="image/png,image/jpeg,image/webp" data-preview="cp"><small class="hint">JPG, PNG ou WEBP até 3 MB, proporção 16:9 (ex.: 1600×900).</small><img id="cp" alt="Prévia da capa" class="cover-prev" ${v.cover_path ? raw(`src="/media/${v.cover_path}"`) : raw('hidden')}></div>` : ''}
-      ${nav}</form>`;
+      ${ev ? html`<div class="field"><label for="cover">Imagem de capa</label><input type="file" id="cover" name="cover" accept="image/png,image/jpeg,image/webp" data-preview="cp"><small class="hint">JPG, PNG ou WEBP até 3 MB, proporção 16:9 (ex.: 1600×900).</small><img id="cp" alt="Prévia da capa" class="cover-prev" ${v.cover_path ? raw(`src="/media/${v.cover_path}"`) : raw('hidden')}></div>
+      <fieldset class="share-fields"><legend>Divulgação nas redes</legend>
+        <div class="field"><label for="share_banner">Banner para compartilhamento</label><input type="file" id="share_banner" name="share_banner" accept="image/png,image/jpeg" data-preview="sbp" aria-describedby="share_banner-hint"><small class="hint" id="share_banner-hint">Imagem que aparece quando o link é enviado no WhatsApp, Instagram, Facebook e outras redes. JPG ou PNG até 3 MB, recomendado 1200×630. WebP não é aceito porque o WhatsApp não exibe bem. Sem banner, usamos a capa.</small>
+        <img id="sbp" alt="Prévia do banner de compartilhamento" class="cover-prev share-prev" ${v.share_banner_path ? raw(`src="/media/${v.share_banner_path}"`) : raw('hidden')}></div>
+        ${v.share_banner_path ? field('remove_share_banner', 'Remover o banner de compartilhamento', { type: 'checkbox' }) : ''}
+        ${field('share_text', 'Texto curto de divulgação', { type: 'textarea', rows: 3, value: v.share_text, attrs: 'maxlength="200"', hint: 'Até 200 caracteres. Aparece abaixo do título na prévia do link. Sem texto, usamos o começo da descrição.' })}
+      </fieldset>` : ''}
+      ${nav}</form>
+      ${ev ? await bannersBlock(req, ev) : ''}`;
     case 2: return html`<form method="post" action="${action}" novalidate>${csrf(req)}
       <div class="row">${field('venue', 'Local (nome)', { value: v.venue })}${field('address', 'Endereço', { value: v.address, required: true })}</div>
       <div class="row">${field('city', 'Cidade', { value: v.city, required: true })}${field('state', 'UF', { value: v.state, required: true, options: [['', '—'], ...UF] })}</div>
@@ -145,15 +165,19 @@ r.get('/eventos/:id/editar', async (req, res) => {
   ${steps(STEPS.map((l, i) => ({ label: l, href: `/organizador/eventos/${ev.id}/editar?etapa=${i + 1}` })), step)}${await stepForm(req, ev, step)}</section>` });
 });
 
-r.post('/eventos/:id/editar', upload(3).single('cover'), (req, res, next) => ((req.headers['content-type'] || '').startsWith('multipart') ? csrfAfterMultipart(req, res, next) : next()), async (req, res) => {
+r.post('/eventos/:id/editar', upload(3).fields([{ name: 'cover', maxCount: 1 }, { name: 'share_banner', maxCount: 1 }]), (req, res, next) => ((req.headers['content-type'] || '').startsWith('multipart') ? csrfAfterMultipart(req, res, next) : next()), async (req, res) => {
   const ev = await loadEv(req); const b = req.body; const step = Number(req.query.etapa) || 1;
   const set = {};
   if (step === 1) {
     if (!b.name?.trim()) throw new UserError('Informe o nome do evento.');
     const tz = TIMEZONES.includes(b.timezone) ? b.timezone : ev.timezone;
     Object.assign(set, { name: b.name.trim(), description: b.description || null, sport: SPORTS.includes(b.sport) ? b.sport : ev.sport, start_local: b.start_local || null, timezone: tz, start_utc: zonedToUtc(b.start_local, tz), capacity: b.capacity ? Number(b.capacity) : null });
-    const cover = checkFile(req.file, ['image/png', 'image/jpeg', 'image/webp'], 'Capa');
+    const cover = checkFile(req.files?.cover?.[0], ['image/png', 'image/jpeg', 'image/webp'], 'Capa');
+    const banner = checkFile(req.files?.share_banner?.[0], ['image/png', 'image/jpeg'], 'Banner para compartilhamento');
     if (cover) set.cover_path = store(cover, { isPrivate: false });
+    if (banner) set.share_banner_path = store(banner, { isPrivate: false });
+    else if (b.remove_share_banner) set.share_banner_path = null;
+    if (b.share_text !== undefined) { const t = String(b.share_text).replace(/\s+/g, ' ').trim(); if (t.length > 200) throw new UserError('O texto curto de divulgação deve ter até 200 caracteres.'); set.share_text = t || null; }
   } else if (step === 2) Object.assign(set, { venue: b.venue || null, address: b.address || null, city: b.city || null, state: UF.includes(b.state) ? b.state : null, route_info: b.route_info || null, route_url: b.route_url || null });
   else if (step === 3) Object.assign(set, { ranking_basis: b.ranking_basis === 'gun' ? 'gun' : 'net', review_days: Math.max(0, Math.min(60, Number(b.review_days) || 0)) });
   else if (step === 6) {
@@ -168,6 +192,35 @@ r.post('/eventos/:id/editar', upload(3).single('cover'), (req, res, next) => ((r
   await audit(req, 'event.updated', { orgId: req.org.id, entity: 'event', entityId: ev.id, detail: { step, regulation_version: set.regulation_version } });
   if (b.acao !== 'avancar') res.flash('success', 'Rascunho salvo.');
   res.redirect(303, `/organizador/eventos/${ev.id}/editar?etapa=${next}`);
+});
+
+const multipartCsrf = (req, res, next) => ((req.headers['content-type'] || '').startsWith('multipart') ? csrfAfterMultipart(req, res, next) : next());
+r.post('/eventos/:id/banners', upload(3).single('image'), multipartCsrf, async (req, res) => {
+  const ev = await loadEv(req);
+  const img = checkFile(req.file, ['image/png', 'image/jpeg', 'image/webp'], 'Banner');
+  if (!img) throw new UserError('Escolha a imagem do banner.');
+  const id = await db.tx(async () => {
+    const n = (await db.one('SELECT COUNT(*) n, COALESCE(MAX(sort),0) m FROM event_banners WHERE event_id=?', ev.id));
+    if (n.n >= MAX_BANNERS) throw new UserError(`Limite de ${MAX_BANNERS} banners por evento.`);
+    return Number((await db.run('INSERT INTO event_banners(event_id,image_path,title,sort) VALUES(?,?,?,?)', ev.id, store(img, { isPrivate: false }), String(req.body.title || '').trim().slice(0, 80) || null, n.m + 1)).lastInsertRowid);
+  });
+  await audit(req, 'event.banner_added', { orgId: req.org.id, entity: 'event', entityId: ev.id, detail: { banner: id } });
+  res.flash('success', 'Banner adicionado.');
+  res.redirect(303, `/organizador/eventos/${ev.id}/editar?etapa=1#banners`);
+});
+r.post('/eventos/:id/banners/:bid/:acao', async (req, res) => {
+  const ev = await loadEv(req); const bid = Number(req.params.bid);
+  if (!await db.one('SELECT 1 FROM event_banners WHERE id=? AND event_id=?', bid, ev.id)) throw new UserError('Banner não encontrado.', 404);
+  if (req.params.acao === 'remover') await db.run('DELETE FROM event_banners WHERE id=? AND event_id=?', bid, ev.id);
+  else if (req.params.acao === 'mover') await db.tx(async () => {
+    const list = await db.all('SELECT id FROM event_banners WHERE event_id=? ORDER BY sort, id', ev.id);
+    const i = list.findIndex((x) => Number(x.id) === bid); const j = req.body.dir === 'up' ? i - 1 : i + 1;
+    if (j >= 0 && j < list.length) [list[i], list[j]] = [list[j], list[i]];
+    for (const [k, x] of list.entries()) await db.run('UPDATE event_banners SET sort=? WHERE id=?', k + 1, x.id);
+  });
+  else throw new UserError('Ação inválida.');
+  await audit(req, `event.banner_${req.params.acao === 'remover' ? 'removed' : 'moved'}`, { orgId: req.org.id, entity: 'event', entityId: ev.id, detail: { banner: bid } });
+  res.redirect(303, `/organizador/eventos/${ev.id}/editar?etapa=1#banners`);
 });
 
 const parsePairs = (s) => kitStock.parsePairs(s);
@@ -233,7 +286,7 @@ r.post('/eventos/:id/status', async (req, res) => {
 r.post('/eventos/:id/duplicar', async (req, res) => {
   const ev = await loadEv(req);
   const id = await db.tx(async () => {
-    const cols = ['name', 'description', 'sport', 'timezone', 'venue', 'address', 'city', 'state', 'route_info', 'route_url', 'cover_path', 'regulation', 'change_policy', 'cancel_policy', 'allow_transfer', 'allow_modality_change', 'allow_shirt_change', 'change_fee_cents', 'kit_pickup_info', 'support_phone', 'support_email', 'fee_percent', 'fee_payer', 'reservation_minutes', 'allow_duplicate', 'capacity', 'ranking_basis', 'review_days', 'allow_third_party_pickup'];
+    const cols = ['name', 'description', 'sport', 'timezone', 'venue', 'address', 'city', 'state', 'route_info', 'route_url', 'cover_path', 'share_banner_path', 'share_text', 'regulation', 'change_policy', 'cancel_policy', 'allow_transfer', 'allow_modality_change', 'allow_shirt_change', 'change_fee_cents', 'kit_pickup_info', 'support_phone', 'support_email', 'fee_percent', 'fee_payer', 'reservation_minutes', 'allow_duplicate', 'capacity', 'ranking_basis', 'review_days', 'allow_third_party_pickup'];
     const vals = cols.map((c) => (c === 'name' ? `${ev.name} (cópia)` : ev[c]));
     const nid = Number((await db.run(`INSERT INTO events(org_id,slug,status,wizard_step,regulation_version,${cols.join(',')}) VALUES(?,?,'draft',1,0,${cols.map(() => '?').join(',')})`, req.org.id, await uniqueSlug(`${ev.name} copia`), ...vals)).lastInsertRowid);
     const modMap = {};
@@ -244,6 +297,7 @@ r.post('/eventos/:id/duplicar', async (req, res) => {
     for (const p of await db.all('SELECT * FROM products WHERE event_id=? AND active=1', ev.id)) { const pid = Number((await db.run('INSERT INTO products(event_id,name,description,price_cents) VALUES(?,?,?,?)', nid, p.name, p.description, p.price_cents)).lastInsertRowid); for (const v of await db.all('SELECT * FROM product_variants WHERE product_id=?', p.id)) await db.run('INSERT INTO product_variants(product_id,label,stock) VALUES(?,?,?)', pid, v.label, v.stock); }
     for (const q of await db.all('SELECT * FROM questions WHERE event_id=? AND active=1', ev.id)) await db.run('INSERT INTO questions(event_id,modality_id,label,purpose,type,options,required) VALUES(?,?,?,?,?,?,?)', nid, modMap[q.modality_id] ?? null, q.label, q.purpose, q.type, q.options, q.required);
     for (const p of await db.all('SELECT * FROM pickup_points WHERE event_id=?', ev.id)) await db.run('INSERT INTO pickup_points(event_id,name) VALUES(?,?)', nid, p.name);
+    for (const bn of await db.all('SELECT * FROM event_banners WHERE event_id=? ORDER BY sort, id', ev.id)) await db.run('INSERT INTO event_banners(event_id,image_path,title,sort) VALUES(?,?,?,?)', nid, bn.image_path, bn.title, bn.sort);
     return nid;
   });
   await audit(req, 'event.duplicated', { orgId: req.org.id, entity: 'event', entityId: id, detail: { from: ev.id } });

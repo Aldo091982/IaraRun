@@ -7,7 +7,8 @@ const { publicStatus, PUBLIC_STATUS, currentLot, counts } = require('../lib/even
 const { currentPublished, versionRows, totals, placings, RESULT_STATUS } = require('../lib/results');
 const { settings } = require('../lib/core');
 const { kitBlockingItem } = require('../lib/kitStock');
-const { page, csrf, badge, field, empty, APP_NAME } = require('../views/layout');
+const { page, csrf, badge, field, empty, carousel, APP_NAME } = require('../views/layout');
+const share = require('../lib/share');
 const { requireUser } = require('../lib/guards');
 const { art, sportKey } = require('../views/sportArt');
 
@@ -79,12 +80,20 @@ function statsSection(s) {
   </section>`;
 }
 
+/** Banners ativos e vigentes da página inicial (cadastrados pela administração). */
+async function homeBanners() {
+  const now = new Date().toISOString();
+  const rows = await db.all('SELECT * FROM home_banners WHERE active=1 AND (starts_utc IS NULL OR starts_utc<=?) AND (ends_utc IS NULL OR ends_utc>?) ORDER BY sort, id LIMIT 10', now, now);
+  return carousel(rows.map((b) => ({ src: `/media/${b.image_path}`, title: b.title, subtitle: b.subtitle, href: b.link, button: b.button_text || (b.link ? 'Saiba mais' : '') })), { label: 'Destaques', id: 'destaques' });
+}
+
 r.get('/', async (req, res) => {
   const evs = await db.all("SELECT * FROM events WHERE status='published' AND start_utc > ? ORDER BY start_utc LIMIT 12", new Date().toISOString());
   const stats = await platformStats();
   res.page({ title: null, description: 'Encontre corridas e eventos esportivos, inscreva-se e acompanhe seus resultados.', body: html`
   <section class="hero"><div class="hero-figure" aria-hidden="true">${raw(art('run'))}</div><div class="hero-in"><h1>Sua próxima largada começa aqui</h1><p>Provas de corrida, ciclismo, triathlon e trail com inscrições abertas — com o calor, as lendas e os sabores do Pará. Escolha a sua e vá além do seu limite.</p></div></section>
   ${searchPanel()}
+  ${await homeBanners()}
   <nav class="sport-strip" aria-label="Modalidades">${[['run', 'Corrida', 'Corrida de rua'], ['trail', 'Trail', 'Trail'], ['bike', 'Ciclismo', 'Ciclismo'], ['swim', 'Triathlon', 'Triathlon'], ['medal', 'Resultados', null]].map(([k, l, m]) => html`<a class="sport-chip" href="${m ? `/eventos?modalidade=${encodeURIComponent(m)}` : '/minha-conta/historico'}"><span class="chip-art" aria-hidden="true">${raw(art(k))}</span>${l}</a>`)}</nav>
   <section><div class="section-head"><h2>Próximos eventos</h2><a href="/eventos">Ver todos</a></div>
   <div class="grid grid-events">${evs.length ? await Promise.all(evs.map(eventCard)) : empty('Nenhum evento publicado ainda.')}</div></section>
@@ -142,19 +151,24 @@ r.get('/e/:slug', async (req, res) => {
   const url = `${config.baseUrl}/e/${ev.slug}`;
   const now = new Date().toISOString();
   const published = await currentPublished(ev.id);
-  res.page({ title: ev.name, description: (ev.description || '').slice(0, 160), wide: true, body: html`
+  const banners = await db.all('SELECT * FROM event_banners WHERE event_id=? ORDER BY sort, id', ev.id);
+  const link = ev.status !== 'draft' ? await share.defaultLink(ev, null) : null;
+  const shareUrl = link ? share.shortUrl(link) : url;
+  const coupon = typeof req.query.cupom === 'string' ? req.query.cupom.slice(0, 40) : '';
+  const regHref = `/e/${ev.slug}/inscricao${coupon ? `?cupom=${encodeURIComponent(coupon)}` : ''}`;
+  res.page({ title: ev.name, ...share.eventMeta(ev), wide: true, body: html`
   ${ev.status === 'draft' ? raw('<div class="alert alert-warn">Prévia de rascunho privado — visível apenas para a equipe do organizador.</div>') : ''}
   ${ev.is_demo ? raw('<div class="alert alert-info">Evento fictício de demonstração.</div>') : ''}
   <section class="event-hero" style="${ev.cover_path ? `--cover:url('/media/${ev.cover_path}')` : ''}"><div>
     ${await statusBadge(ev)}<h1>${ev.name}</h1>
     <p class="lead">${fmtDate(ev.start_utc, ev.timezone)} · largada ${fmtTime(ev.start_utc, ev.timezone)} (horário de ${tzLabel(ev.timezone)})</p>
     <p>${ev.venue ? `${ev.venue} — ` : ''}${ev.address}, ${ev.city}/${ev.state}</p>
-    <div class="actions">${st === 'open' ? html`<a class="btn btn-lg" href="/e/${ev.slug}/inscricao">Inscrever-se</a>` : ''}
+    <div class="actions">${st === 'open' ? html`<a class="btn btn-lg" href="${regHref}">Inscrever-se</a>` : ''}
       ${published ? html`<a class="btn btn-ghost" href="/e/${ev.slug}/resultados">Resultados</a>` : ''}
       ${req.user ? html`<form method="post" action="/e/${ev.slug}/favorito" class="inline">${csrf(req)}<button class="btn btn-ghost" aria-pressed="${fav ? 'true' : 'false'}">${fav ? '★ Favorito' : '☆ Favoritar'}</button></form>` : html`<a class="btn btn-ghost" href="/entrar?volta=/e/${ev.slug}">☆ Favoritar</a>`}
-      <button class="btn btn-ghost" data-share="${url}" data-title="${ev.name}">Compartilhar</button>
-      <a class="btn btn-ghost" href="https://wa.me/?text=${encodeURIComponent(`${ev.name} ${url}`)}" rel="noopener" target="_blank">WhatsApp</a>
+      ${shareMenu(ev, shareUrl)}
       <a class="btn btn-ghost" href="/e/${ev.slug}/calendario.ics">Adicionar à agenda</a></div></div></section>
+  ${carousel(banners.map((b) => ({ src: `/media/${b.image_path}`, title: b.title, alt: b.title || `Banner de ${ev.name}` })), { label: `Banners de ${ev.name}`, id: 'banners-evento' })}
   <div class="cols"><div class="col-main">
     <section class="card"><h2>Sobre o evento</h2><div class="prose">${raw(paragraphs(ev.description))}</div></section>
     <section class="card"><h2>Modalidades e percurso</h2>${await Promise.all(mods.map(async (m) => html`<p><strong>${m.name}</strong>${m.distance_km ? ` — ${String(m.distance_km).replace('.', ',')} km` : ''}${m.start_time ? ` · largada ${m.start_time}` : ''}${m.capacity ? ` · ${Math.max(0, m.capacity - await counts.modality(m.id))} vagas restantes de ${m.capacity}` : ''}</p>`))}
@@ -173,6 +187,14 @@ r.get('/e/:slug', async (req, res) => {
     <section class="card"><h2>Atendimento</h2><p>E-mail: <a href="mailto:${ev.support_email || org.support_email}">${ev.support_email || org.support_email}</a></p><p>Telefone: ${ev.support_phone || org.support_phone}</p></section>
   </aside></div>` });
 });
+/** Botão Compartilhar: nativo do celular quando houver; senão, menu com redes e copiar link. */
+function shareMenu(ev, url) {
+  const text = share.shortText(ev, 140);
+  return html`<details class="share-menu"><summary class="btn btn-ghost">Compartilhar</summary><div class="share-menu-box" role="group" aria-label="Compartilhar evento">
+    <button type="button" class="share-opt" data-share="${url}" data-title="${ev.name}" data-text="${text}" hidden>Compartilhar pelo celular</button>
+    ${share.shareTargets(url, ev.name, text).filter(([k]) => ['whatsapp', 'facebook', 'x', 'telegram'].includes(k)).map(([k, l, href]) => html`<a class="share-opt share-${k}" href="${href}" rel="noopener" target="_blank">${l}</a>`)}
+    <button type="button" class="share-opt" data-copy="${url}">Copiar link</button><input class="share-url" value="${url}" readonly aria-label="Link do evento" onfocus="this.select()"></div></details>`;
+}
 const paragraphs = (t) => String(t || '').split(/\n{2,}|\r\n\r\n/).map((p) => `<p>${require('../lib/util').esc(p).replace(/\n/g, '<br>')}</p>`).join('');
 
 r.post('/e/:slug/favorito', requireUser, async (req, res) => {
@@ -208,7 +230,7 @@ r.get('/e/:slug/resultados', async (req, res) => {
   const posKey = cat ? 'rank_category' : sexo ? 'rank_gender' : 'rank_overall';
   const pname = (x) => (hidden.has(x.bib) ? 'Atleta (perfil privado)' : x.name);
   const podiumFor = (g) => rows.filter((x) => x.status === 'finished' && (g ? x.gender === g && x.rank_gender <= 3 : x.rank_overall <= 3)).sort((a, b) => (g ? a.rank_gender - b.rank_gender : a.rank_overall - b.rank_overall));
-  res.page({ title: `Resultados — ${ev.name}`, wide: true, body: html`<h1>Resultados — ${ev.name}</h1>
+  res.page({ title: `Resultados — ${ev.name}`, ...share.eventMeta(ev, `/e/${ev.slug}/resultados`), wide: true, body: html`<h1>Resultados — ${ev.name}</h1>
   ${!v ? empty('Resultados ainda não publicados.') : html`<p>${badge(v.status === 'official' ? 'Resultado oficial' : 'Resultado preliminar', v.status === 'official' ? 'ok' : 'warn')} Versão ${v.version} publicada em ${fmtDateTime(v.published_at, ev.timezone)}. ${v.status === 'preliminary' ? 'Pode sofrer correções após o prazo de revisão.' : ''}</p>
   <div class="podiums">${[['', 'Geral'], ['F', 'Feminino'], ['M', 'Masculino']].map(([g, label]) => { const pd = podiumFor(g); return pd.length ? html`<section class="card podium"><h2>Pódio ${label}</h2><ol>${pd.map((x) => { const pos = g ? x.rank_gender : x.rank_overall; return html`<li><span class="medal medal-${pos}">${pos}º</span> <strong>${pname(x)}</strong> <span class="muted">${fmtDuration(x.net_s ?? x.gun_s)}</span></li>`; })}</ol></section>` : ''; })}</div>
   <form class="filters inline-filters">${field('modalidade', 'Modalidade', { value: mod, options: mods.map((m) => [m.id, m.name]) })}${field('sexo', 'Sexo', { value: sexo, options: [['', 'Todos'], ['F', 'Feminino'], ['M', 'Masculino']] })}${cats.length ? field('categoria', 'Categoria', { value: cat || '', options: [['', 'Todas'], ...cats] }) : ''}${field('q', 'Nome ou número', { value: req.query.q })}<button class="btn">Filtrar</button></form>
@@ -216,6 +238,29 @@ r.get('/e/:slug/resultados', async (req, res) => {
   <div class="table-wrap"><table><thead><tr><th>Pos.</th><th>Nº</th><th>Atleta</th><th>Geral</th><th>Sexo</th><th>Categoria</th><th>Tempo líquido</th><th>Tempo bruto</th><th>Ritmo</th><th>Situação</th></tr></thead><tbody>
   ${list.sort((a, b) => (a[posKey] ?? 1e9) - (b[posKey] ?? 1e9) || Number(a.bib) - Number(b.bib)).map((x) => { const pl = placings(x, tot); return html`<tr><td><strong>${x[posKey] ? `${x[posKey]}º` : '—'}</strong></td><td>${x.bib}</td><td>${pname(x)}</td><td>${pl.overall}</td><td>${x.gender || '—'} · ${pl.gender}</td><td>${x.category_name || '—'} · ${pl.category}</td><td>${fmtDuration(x.net_s)}</td><td>${fmtDuration(x.gun_s)}</td><td>${fmtPace(x.pace_s_km)}</td><td>${RESULT_STATUS[x.status]}</td></tr>`; })}
   </tbody></table></div>`}` });
+});
+
+// Link rápido de divulgação: prévia para os robôs das redes e redirecionamento para a pessoa
+r.get('/l/:code', async (req, res) => {
+  const link = /^[A-Za-z0-9]{4,12}$/.test(req.params.code) ? await db.one('SELECT * FROM share_links WHERE code=?', req.params.code) : null;
+  const ev = link && link.active ? await db.one('SELECT * FROM events WHERE id=?', link.event_id) : null;
+  if (!ev || ev.status === 'draft') return res.status(404).send(page(req, { title: 'Link indisponível', body: html`<section class="card"><h1>Link indisponível</h1><p>Este link de divulgação foi desativado ou o evento não está disponível.</p><a class="btn" href="/eventos">Ver eventos</a></section>` }));
+  const dest = share.destinationPath(link, ev);
+  if (!share.isBot(req.get('user-agent'))) {
+    const seen = `sl_${link.id}`;
+    if (!req.cookies[seen]) { await db.run('UPDATE share_links SET clicks=clicks+1 WHERE id=?', link.id); res.setCookie(seen, '1', { maxAge: 30 * 60000 }); }
+    res.setCookie('share_link', String(link.id), { maxAge: 30 * 864e5 });
+  }
+  const { esc } = require('../lib/util');
+  const meta = share.eventMeta(ev);
+  const target = `${config.baseUrl}${dest}`;
+  const tags = [['og:site_name', APP_NAME], ['og:locale', 'pt_BR'], ['og:type', 'website'], ['og:title', ev.name], ['og:description', meta.description], ['og:url', share.shortUrl(link)], ['og:image', meta.image],
+    ...(meta.imageWidth ? [['og:image:width', meta.imageWidth], ['og:image:height', meta.imageHeight]] : [])].map(([p, v]) => `<meta property="${p}" content="${esc(v)}">`).join('')
+    + [['twitter:card', 'summary_large_image'], ['twitter:title', ev.name], ['twitter:description', meta.description], ['twitter:image', meta.image]].map(([n, v]) => `<meta name="${n}" content="${esc(v)}">`).join('');
+  res.set('Cache-Control', 'no-store').type('html').send(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(ev.name)} · ${esc(APP_NAME)}</title>
+<meta name="description" content="${esc(meta.description)}">${tags}<meta name="robots" content="noindex"><link rel="canonical" href="${esc(`${config.baseUrl}/e/${ev.slug}`)}">
+<meta http-equiv="refresh" content="0;url=${esc(dest)}"></head><body style="font-family:sans-serif;padding:24px"><p>Abrindo <strong>${esc(ev.name)}</strong>…</p><p><a href="${esc(dest)}">Toque aqui se a página não abrir.</a></p>
+<script>location.replace(${JSON.stringify(target).replace(/</g, '\\u003c')});</script></body></html>`);
 });
 
 // Página pública para organizadores

@@ -37,7 +37,21 @@ function avatar(u, size = 'md') {
 
 const csrf = (req) => html`<input type="hidden" name="_csrf" value="${req.csrfToken || ''}">`;
 
-function page(req, { title, body, wide = false, description }) {
+/** Metatags de prévia (Open Graph e Twitter Card), sempre com URLs absolutas. */
+function shareMeta(req, { title, description, image, imageWidth, imageHeight, url, ogType }) {
+  const abs = (u) => (/^https?:\/\//.test(u) ? u : `${config.baseUrl}${u.startsWith('/') ? '' : '/'}${u}`);
+  const img = image ? abs(image) : `${config.baseUrl}/static/img/og-default.png`;
+  const dims = image ? { w: imageWidth, h: imageHeight } : { w: 1200, h: 630 };
+  const canonical = abs(url || String(req.originalUrl || '/').split('?')[0]);
+  const t = title || APP_NAME;
+  const d = description || 'Inscrições em corridas e eventos esportivos, kits e resultados.';
+  return [['property', 'og:site_name', APP_NAME], ['property', 'og:locale', 'pt_BR'], ['property', 'og:type', ogType || 'website'], ['property', 'og:title', t], ['property', 'og:description', d], ['property', 'og:url', canonical],
+    ['property', 'og:image', img], ...(dims.w ? [['property', 'og:image:width', dims.w], ['property', 'og:image:height', dims.h]] : []), ['property', 'og:image:alt', t],
+    ['name', 'twitter:card', 'summary_large_image'], ['name', 'twitter:title', t], ['name', 'twitter:description', d], ['name', 'twitter:image', img]]
+    .map(([k, n, v]) => `<meta ${k}="${n}" content="${esc(v)}">`).join('') + `<link rel="canonical" href="${esc(canonical)}">`;
+}
+
+function page(req, { title, body, wide = false, description, image, imageWidth, imageHeight, url, ogType }) {
   const flash = req.flash || [];
   const demoBanner = config.isProd ? '' : html`<div class="env-banner" role="note">Ambiente de ${config.env === 'test' ? 'testes' : 'desenvolvimento'} · Pagamentos: ${MODE_LABEL[config.mp.mode]} · E-mails vão para a <a href="/dev/caixa-de-saida">caixa de saída local</a></div>`;
   const consent = req.cookies?.cookie_consent;
@@ -46,6 +60,7 @@ function page(req, { title, body, wide = false, description }) {
     : '';
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>${esc(title ? `${title} · ${APP_NAME}` : APP_NAME)}</title>${description ? `<meta name="description" content="${esc(description)}">` : ''}
+${shareMeta(req, { title, description, image, imageWidth, imageHeight, url, ogType })}
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap"><link rel="stylesheet" href="/static/css/app.css?v=${ASSET_V}"><script src="/static/js/app.js?v=${ASSET_V}" defer></script>
 <link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#0b0b0b"><meta name="color-scheme" content="light">
 <link rel="icon" type="image/png" sizes="32x32" href="/static/img/favicon-32.png"><link rel="icon" type="image/svg+xml" href="/static/img/icon.svg">
@@ -102,6 +117,20 @@ function table(headers, rows, { emptyMsg = 'Nenhum registro.' } = {}) {
   if (!rows.length) return empty(emptyMsg);
   return html`<div class="table-wrap"><table><thead><tr>${headers.map((h) => html`<th scope="col">${h}</th>`)}</tr></thead><tbody>${rows.map((r) => html`<tr>${r.map((c) => html`<td>${c}</td>`)}</tr>`)}</tbody></table></div>`;
 }
+/** Carrossel leve: rolagem com scroll-snap (funciona sem JS); botões e pontos ganham comportamento com JS. */
+const ext = (href) => (/^https:/.test(href) ? raw('rel="noopener" target="_blank"') : '');
+const dup = (it) => Boolean(it.href && it.button); // o botão da legenda já é o link: a imagem vira decorativa
+function carousel(items, { label = 'Destaques', id = 'carrossel' } = {}) {
+  if (!items.length) return '';
+  const n = items.length;
+  return html`<section class="carousel" aria-roledescription="carrossel" aria-label="${label}" data-carousel>
+  <div class="carousel-track" id="${id}" tabindex="0">${items.map((it, i) => html`<div class="carousel-slide" id="${id}-${i + 1}" role="group" aria-roledescription="slide" aria-label="${i + 1} de ${n}${it.title ? `: ${it.title}` : ''}">
+    ${it.href ? html`<a class="carousel-media" href="${it.href}" ${ext(it.href)}${dup(it) ? raw(' tabindex="-1" aria-hidden="true"') : ''}>` : raw('<div class="carousel-media">')}<img src="${it.src}" alt="${dup(it) || it.title ? '' : (it.alt || '')}" loading="${i ? 'lazy' : 'eager'}" decoding="async">${it.href ? raw('</a>') : raw('</div>')}
+    ${it.title || it.subtitle || it.button ? html`<div class="carousel-caption">${it.title ? html`<strong>${it.title}</strong>` : ''}${it.subtitle ? html`<span>${it.subtitle}</span>` : ''}${it.button && it.href ? html`<a class="btn btn-sm" href="${it.href}" ${ext(it.href)}>${it.button}</a>` : ''}</div>` : ''}</div>`)}</div>
+  ${n > 1 ? html`<div class="carousel-nav"><button type="button" class="carousel-btn" data-carousel-prev aria-controls="${id}" aria-label="Anterior" hidden>‹</button>
+    <div class="carousel-dots">${items.map((it, i) => html`<a href="#${id}-${i + 1}" aria-label="Ir para ${i + 1} de ${n}">${i + 1}</a>`)}</div>
+    <button type="button" class="carousel-btn" data-carousel-next aria-controls="${id}" aria-label="Próximo" hidden>›</button></div><p class="sr-only" aria-live="polite" data-carousel-status></p>` : ''}</section>`;
+}
 const errorsBox = (errs) => (errs && errs.length ? html`<div class="alert alert-error" role="alert"><strong>Corrija os itens abaixo para continuar:</strong><ul>${errs.map((e) => html`<li>${e}</li>`)}</ul></div>` : '');
 
-module.exports = { page, csrf, badge, field, empty, tip, steps, table, errorsBox, avatar, APP_NAME, ASSET_V };
+module.exports = { carousel, page, csrf, badge, field, empty, tip, steps, table, errorsBox, avatar, APP_NAME, ASSET_V };

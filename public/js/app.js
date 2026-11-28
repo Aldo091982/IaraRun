@@ -8,7 +8,7 @@
 
   $$('[data-share]').forEach((b) => b.addEventListener('click', async () => {
     const url = b.dataset.share;
-    try { if (navigator.share) await navigator.share({ title: b.dataset.title, url }); else { await navigator.clipboard.writeText(url); b.textContent = 'Link copiado!'; } } catch (e) { /* cancelado */ }
+    try { if (navigator.share) await navigator.share({ title: b.dataset.title, text: b.dataset.text || undefined, url }); else { await navigator.clipboard.writeText(url); b.textContent = 'Link copiado!'; } } catch (e) { /* cancelado */ }
   }));
   $$('[data-print]').forEach((b) => b.addEventListener('click', () => window.print()));
   $$('form[data-confirm]').forEach((f) => f.addEventListener('submit', (e) => { if (!confirm(f.dataset.confirm)) e.preventDefault(); }));
@@ -115,5 +115,28 @@
     const end = new Date(el.dataset.countdown).getTime();
     const tick = () => { const s = Math.max(0, Math.round((end - Date.now()) / 1000)); el.textContent = s ? `(restam ${Math.floor(s / 60)}min ${String(s % 60).padStart(2, '0')}s)` : '(reserva expirada — recarregue)'; if (s) setTimeout(tick, 1000); };
     tick();
+  });
+  // Compartilhar: botão nativo do celular quando disponível; copiar link com aviso
+  if (navigator.share) $$('.share-opt[data-share][hidden]').forEach((b) => { b.hidden = false; });
+  $$('[data-copy]').forEach((b) => b.addEventListener('click', async () => {
+    const label = b.textContent;
+    try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = 'Link copiado!'; } catch (e) { const i = b.parentElement && b.parentElement.querySelector('input'); if (i) { i.focus(); i.select(); } b.textContent = 'Selecione e copie'; }
+    setTimeout(() => { b.textContent = label; }, 2500);
+  }));
+
+  // Carrossel: rolagem nativa (scroll-snap); aqui só os botões anterior/próximo e o ponto ativo
+  const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  $$('[data-carousel]').forEach((c) => {
+    const track = $('.carousel-track', c); const slides = $$('.carousel-slide', c); const dots = $$('.carousel-dots a', c);
+    if (!track || slides.length < 2) return;
+    const cur = () => Math.round(track.scrollLeft / Math.max(1, track.clientWidth));
+    const go = (i) => { const n = (i + slides.length) % slides.length; track.scrollTo({ left: n * track.clientWidth, behavior: reduce ? 'auto' : 'smooth' }); };
+    $$('[data-carousel-prev],[data-carousel-next]', c).forEach((b) => { b.hidden = false; b.addEventListener('click', () => go(cur() + (b.hasAttribute('data-carousel-next') ? 1 : -1))); });
+    dots.forEach((d, i) => d.addEventListener('click', (e) => { e.preventDefault(); go(i); }));
+    const status = $('[data-carousel-status]', c); let last = 0;
+    const mark = () => { const k = cur(); dots.forEach((d, i) => { if (i === k) d.setAttribute('aria-current', 'true'); else d.removeAttribute('aria-current'); }); if (status && k !== last) status.textContent = `Slide ${k + 1} de ${slides.length}`; last = k; };
+    let t; track.addEventListener('scroll', () => { clearTimeout(t); t = setTimeout(mark, 80); }, { passive: true });
+    track.addEventListener('keydown', (e) => { if (e.key === 'ArrowRight') { e.preventDefault(); go(cur() + 1); } if (e.key === 'ArrowLeft') { e.preventDefault(); go(cur() - 1); } });
+    mark();
   });
 })();
