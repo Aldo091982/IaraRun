@@ -696,3 +696,17 @@ body::after { right:0; background:
 /* Avatar maior no banner */
 .hero-figure.hero-runner { width:min(36vw,440px); bottom:70px; }
 @media (max-width:760px) { .hero-figure.hero-runner { width:52vw; bottom:110px; } }
+
+/* ===== Mascote IaraRun no banner: corrida no lugar (balanço, sombra e linhas de velocidade) ===== */
+.hero-figure.mascote { width:min(28vw,370px); bottom:64px; right:max(3%,calc(50vw - 620px)); transform:none; z-index:1; }
+.mascote picture, .mascote img { display:block; width:100%; height:auto; }
+.mascote img { transform-origin:50% 100%; animation:mascote-bob .52s ease-in-out infinite; filter:drop-shadow(0 0 26px rgba(242,183,5,.28)); }
+.mascote .run-shadow { position:absolute; left:18%; right:18%; bottom:-10px; height:16px; border-radius:50%; background:radial-gradient(closest-side, rgba(0,0,0,.45), rgba(0,0,0,0)); animation:mascote-shadow .52s ease-in-out infinite; }
+.mascote .run-lines { position:absolute; left:-34%; top:40%; width:40%; height:90px; opacity:.9;
+  background:linear-gradient(#f2b705,#f2b705) 30% 0/70% 7px no-repeat, linear-gradient(#f2b705,#f2b705) 0 40px/80% 6px no-repeat, linear-gradient(#f2b705,#f2b705) 40% 80px/55% 5px no-repeat;
+  border-radius:4px; animation:mascote-lines .52s linear infinite; }
+@keyframes mascote-bob { 0%,100% { transform:translateY(0) rotate(0); } 50% { transform:translateY(-12px) rotate(-1.5deg); } }
+@keyframes mascote-shadow { 0%,100% { transform:scaleX(1); opacity:1; } 50% { transform:scaleX(.82); opacity:.7; } }
+@keyframes mascote-lines { 0% { transform:translateX(18px); opacity:0; } 30% { opacity:.9; } 100% { transform:translateX(-26px); opacity:0; } }
+@media (prefers-reduced-motion: reduce) { .mascote img, .mascote .run-shadow, .mascote .run-lines { animation:none; } }
+@media (max-width:760px) { .hero-figure.mascote { width:40vw; right:-3vw; bottom:96px; } .mascote .run-lines { display:none; } }
