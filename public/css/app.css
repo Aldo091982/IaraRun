@@ -676,3 +676,10 @@ body::after { right:0; background:
 .banner-thumb { width:96px; aspect-ratio:8/3; object-fit:cover; border-radius:6px; display:block; }
 .row-actions { display:flex; flex-wrap:wrap; gap:6px 12px; align-items:center; }
 .row-actions a, .row-actions .linklike { min-height:44px; display:inline-flex; align-items:center; }
+/* Consulta de CNPJ/CEP */
+.lookup-status { display: block; margin-top: 4px; } .lookup-ok { color: var(--ok, #1a7f37); } .lookup-error { color: var(--danger); font-weight: 600; }
+.field .lookup-btn { margin-top: 6px; }
+
+/* Corredor paraense no banner (chapéu de palha e camisa florida) */
+.hero-runner img { width:100%; height:auto; display:block; filter:drop-shadow(0 0 22px rgba(242,183,5,.35)); }
+.hero-figure.hero-runner { transform:none; bottom:8px; }
