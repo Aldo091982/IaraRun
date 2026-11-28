@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 160">
+  <!-- Vitória-régia em lago preservado (ilustração própria) -->
+  <rect width="240" height="160" fill="#3a8fb0" opacity=".25" rx="12"/>
+  <ellipse cx="90" cy="110" rx="78" ry="26" fill="#2e8b4a"/>
+  <ellipse cx="90" cy="104" rx="72" ry="22" fill="#4caf50"/>
+  <path d="M90 104L22 100M90 104l-60 16M90 104l-20 26M90 104l20 26M90 104l60 14M90 104l66-8M90 104l-44-20M90 104l44-20" stroke="#2e8b4a" stroke-width="2"/>
+  <path d="M160 100c4-2 8 2 6 6-2 4-8 2-6-6z" fill="#3a8fb0"/>
+  <ellipse cx="190" cy="66" rx="40" ry="14" fill="#2e8b4a"/>
+  <ellipse cx="190" cy="62" rx="36" ry="11" fill="#4caf50"/>
+  <g transform="translate(96 74)"><path d="M0 26c-14-6-22-16-20-28 8 4 14 10 20 20 4-12 12-20 22-24 0 12-6 22-22 32z" fill="#f6c9d6"/><path d="M0 26c-6-10-6-22 0-34 6 12 6 24 0 34z" fill="#f08aa8"/><circle cy="10" r="4" fill="#f2b705"/></g>
+  <path d="M10 148c20-8 40-8 60 0s40 8 60 0 40-8 60 0 30 8 44 2" fill="none" stroke="#a8dcef" stroke-width="3" stroke-linecap="round"/>
+</svg>

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 220">
+  <!-- Maracá com grafismo e penas (ilustração própria, genérica) -->
+  <path d="M76 120l-6 96h20l-6-96z" fill="#7a5a3a"/>
+  <ellipse cx="80" cy="70" rx="48" ry="58" fill="#b5532a"/>
+  <path d="M40 48h80M34 70h92M40 92h80" stroke="#2a1410" stroke-width="3"/>
+  <path d="M44 58l8-8 8 8 8-8 8 8 8-8 8 8 8-8 8 8M40 80l8 8 8-8 8 8 8-8 8 8 8-8 8 8 8-8 8 8" fill="none" stroke="#f4e6cf" stroke-width="3"/>
+  <path d="M80 12c-2-8 0-12 4-12" fill="none" stroke="#2a1410" stroke-width="3"/>
+  <g transform="translate(80 128)"><path d="M0 0c-14 6-24 18-26 32 10-6 18-16 26-32z" fill="#f2b705"/><path d="M0 0c14 6 24 18 26 32-10-6-18-16-26-32z" fill="#e2683a"/><path d="M0 0c-4 14-2 28 4 38 2-14 0-26-4-38z" fill="#1f6b3a"/></g>
+</svg>

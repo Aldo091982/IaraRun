@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 170">
+  <!-- Paneiro (cesto trançado) com frutas da feira, como no Ver-o-Peso (ilustração própria) -->
+  <g fill="#4a1d4f"><circle cx="70" cy="52" r="9"/><circle cx="86" cy="46" r="9"/><circle cx="100" cy="54" r="9"/><circle cx="80" cy="62" r="9"/></g>
+  <ellipse cx="130" cy="48" rx="16" ry="22" fill="#f29e1f" transform="rotate(20 130 48)"/>
+  <circle cx="156" cy="58" r="14" fill="#2e8b4a"/>
+  <path d="M30 64h160l-18 92H48z" fill="#c9954d"/>
+  <g stroke="#8a5a2a" stroke-width="4"><path d="M34 82h152M38 102h144M42 122h136M46 142h128"/></g>
+  <g stroke="#e8c48a" stroke-width="3"><path d="M60 66l-4 88M84 66l-2 90M110 66v90M136 66l2 90M160 66l4 88"/></g>
+  <path d="M24 64h172" stroke="#8a5a2a" stroke-width="10" stroke-linecap="round"/>
+</svg>

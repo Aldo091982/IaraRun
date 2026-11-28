@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 170 220">
+  <!-- Vaso inspirado na cerâmica marajoara, com grafismo geométrico (ilustração própria) -->
+  <path d="M50 10h70v18c34 14 44 50 40 90-4 46-30 92-75 92S14 164 10 118c-4-40 6-76 40-90z" fill="#f4e6cf"/>
+  <path d="M50 10h70v18H50z" fill="#b5532a"/>
+  <path d="M18 70h134M14 110h142M22 160h126" stroke="#b5532a" stroke-width="4"/>
+  <path d="M26 92V78h18v8h-9v-4M62 78v14H44v-6h9v3M80 92V78h18v8h-9v-4M116 78v14H98v-6h9v3M134 92V78h14" fill="none" stroke="#2a1410" stroke-width="3"/>
+  <path d="M30 140v-20h22v12H41v-6M74 120v20H52v-12h11v6M96 140v-20h22v12h-11v-6M140 120v20h-22v-12h11v6" fill="none" stroke="#b5532a" stroke-width="3.4"/>
+  <circle cx="85" cy="186" r="10" fill="none" stroke="#2a1410" stroke-width="3"/><circle cx="85" cy="186" r="3" fill="#2a1410"/>
+</svg>

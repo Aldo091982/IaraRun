@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 160">
+  <!-- Cocar de penas, inspiração na arte plumária indígena (ilustração própria, genérica) -->
+  <g transform="translate(120 140)">
+    <g id="p">
+      <path d="M0 0c-8-40-6-80 0-110 6 30 8 70 0 110z" fill="#e2683a"/>
+      <path d="M0 -70c-4-14-4-28 0-40 4 12 4 26 0 40z" fill="#2a1410"/>
+      <path d="M0 0v-104" stroke="#f4e6cf" stroke-width="1.6"/>
+    </g>
+    <use href="#p" transform="rotate(-70)"/><use href="#p" transform="rotate(-52)" fill="#f2b705"/>
+    <g transform="rotate(-52)"><path d="M0 0c-8-40-6-80 0-110 6 30 8 70 0 110z" fill="#f2b705"/><path d="M0 -70c-4-14-4-28 0-40 4 12 4 26 0 40z" fill="#2a1410"/></g>
+    <g transform="rotate(-35)"><path d="M0 0c-8-40-6-80 0-110 6 30 8 70 0 110z" fill="#1f6b3a"/><path d="M0 -70c-4-14-4-28 0-40 4 12 4 26 0 40z" fill="#2a1410"/></g>
+    <g transform="rotate(-17)"><path d="M0 0c-8-40-6-80 0-110 6 30 8 70 0 110z" fill="#1f4fbf"/><path d="M0 -70c-4-14-4-28 0-40 4 12 4 26 0 40z" fill="#2a1410"/></g>
+    <g transform="rotate(17)"><path d="M0 0c-8-40-6-80 0-110 6 30 8 70 0 110z" fill="#1f4fbf"/><path d="M0 -70c-4-14-4-28 0-40 4 12 4 26 0 40z" fill="#2a1410"/></g>
+    <g transform="rotate(35)"><path d="M0 0c-8-40-6-80 0-110 6 30 8 70 0 110z" fill="#1f6b3a"/><path d="M0 -70c-4-14-4-28 0-40 4 12 4 26 0 40z" fill="#2a1410"/></g>
+    <g transform="rotate(52)"><path d="M0 0c-8-40-6-80 0-110 6 30 8 70 0 110z" fill="#f2b705"/><path d="M0 -70c-4-14-4-28 0-40 4 12 4 26 0 40z" fill="#2a1410"/></g>
+    <use href="#p" transform="rotate(70)"/>
+  </g>
+  <path d="M60 140c20-12 100-12 120 0v12H60z" fill="#b5532a"/>
+  <path d="M66 146h108" stroke="#f4e6cf" stroke-width="3" stroke-dasharray="8 6"/>
+</svg>

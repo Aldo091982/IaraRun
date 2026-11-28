@@ -573,3 +573,37 @@ main::before { content:""; position:absolute; inset:0; z-index:-1; pointer-event
 .cultura-card div.cc-body { padding:12px 14px 16px; }
 .cultura-card h3 { margin:0 0 .3em; font-style:italic; font-weight:800; text-transform:uppercase; font-size:1rem; }
 .cultura-card p { margin:0; color:var(--muted); font-size:.92rem; }
+
+/* ===== Fundo regional em todas as páginas (inclusive áreas logadas): camada fixa nas laterais ===== */
+html { background:var(--bg); }
+body { background:transparent; }
+main::before { display:none; }
+body::before, body::after { content:""; position:fixed; top:0; bottom:0; width:clamp(90px, 16vw, 280px); z-index:-1; pointer-events:none; opacity:.22; }
+body::before { left:0; background:
+    url("../img/para/mangueira.svg") left -50px top 90px/85% auto no-repeat,
+    url("../img/para/cocar.svg") left 8px top 46%/70% auto no-repeat,
+    url("../img/para/tacaca.svg") left -10px bottom 150px/60% auto no-repeat,
+    url("../img/para/floresta.svg") left -30px bottom -10px/110% auto no-repeat; }
+body::after { right:0; background:
+    url("../img/para/boto.svg") right -30px top 110px/85% auto no-repeat,
+    url("../img/para/vaso-marajoara.svg") right 14px top 44%/50% auto no-repeat,
+    url("../img/para/acai.svg") right 4px bottom 170px/45% auto no-repeat,
+    url("../img/para/vitoria-regia.svg") right -20px bottom 0/100% auto no-repeat; }
+@media (max-width:900px) { body::before, body::after { opacity:.12; width:22vw; } }
+@media print { body::before, body::after { display:none; } }
+
+/* Cartões de recursos (página para organizadores) com ilustração regional */
+.features > .card { position:relative; overflow:hidden; isolation:isolate; }
+.features > .card::after { content:""; position:absolute; right:-14px; bottom:-14px; width:46%; height:72%; z-index:-1; opacity:.2; pointer-events:none;
+  background:var(--img) right bottom/contain no-repeat; }
+.features > .card:nth-child(9n+1) { --img:url("../img/para/floresta.svg"); }
+.features > .card:nth-child(9n+2) { --img:url("../img/para/vitoria-regia.svg"); }
+.features > .card:nth-child(9n+3) { --img:url("../img/para/paneiro.svg"); }
+.features > .card:nth-child(9n+4) { --img:url("../img/para/vaso-marajoara.svg"); }
+.features > .card:nth-child(9n+5) { --img:url("../img/para/cocar.svg"); }
+.features > .card:nth-child(9n+6) { --img:url("../img/para/maraca.svg"); }
+.features > .card:nth-child(9n+7) { --img:url("../img/para/boto.svg"); }
+.features > .card:nth-child(9n+8) { --img:url("../img/para/tacaca.svg"); }
+.features > .card:nth-child(9n+9) { --img:url("../img/para/mangueira.svg"); }
+.features > .card { border-bottom:4px solid var(--accent); }
+.features > .card:nth-child(even) { border-bottom-color:var(--terracota); }
