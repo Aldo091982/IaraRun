@@ -69,7 +69,7 @@ ${shareMeta(req, { title, description, image, imageWidth, imageHeight, url, ogTy
 <link rel="apple-touch-icon" href="/static/img/apple-touch-icon.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="${esc(APP_NAME)}"><meta name="format-detection" content="telephone=no">${analytics}</head>
 <body><a class="skip" href="#conteudo">Pular para o conteúdo</a>${demoBanner}
-<header class="topbar"><div class="wrap topbar-in"><a class="brand" href="/"><img class="brand-logo" src="/static/img/logo-mark.svg" alt="" width="40" height="40">${brandName()}</a>
+<header class="topbar"><div class="wrap topbar-in"><a class="brand" href="/"><img class="brand-logo" src="/static/img/logo-mark.svg?v=${ASSET_V}" alt="" width="40" height="40">${brandName()}</a>
 <button class="menu-toggle" aria-expanded="false" aria-controls="menu">Menu</button><nav id="menu" class="nav" aria-label="Principal">${nav(req)}</nav></div></header>
 <main id="conteudo" class="${wide ? 'wrap wide' : 'wrap'}">${flash.map((f) => `<div class="alert alert-${esc(f.type)}" role="${f.type === 'error' ? 'alert' : 'status'}">${esc(f.msg)}</div>`).join('')}${body}</main>
 <footer class="footer"><div class="wrap"><p><strong>${APP_NAME}</strong> — plataforma de eventos esportivos.</p>

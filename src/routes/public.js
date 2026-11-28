@@ -7,7 +7,7 @@ const { publicStatus, PUBLIC_STATUS, currentLot, counts } = require('../lib/even
 const { currentPublished, versionRows, totals, placings, RESULT_STATUS } = require('../lib/results');
 const { settings } = require('../lib/core');
 const { kitBlockingItem } = require('../lib/kitStock');
-const { page, csrf, badge, field, empty, carousel, APP_NAME } = require('../views/layout');
+const { page, csrf, badge, field, empty, carousel, APP_NAME, ASSET_V } = require('../views/layout');
 const share = require('../lib/share');
 const { requireUser } = require('../lib/guards');
 const { art, sportKey } = require('../views/sportArt');
@@ -91,7 +91,7 @@ r.get('/', async (req, res) => {
   const evs = await db.all("SELECT * FROM events WHERE status='published' AND start_utc > ? ORDER BY start_utc LIMIT 12", new Date().toISOString());
   const stats = await platformStats();
   res.page({ title: null, description: 'Encontre corridas e eventos esportivos, inscreva-se e acompanhe seus resultados.', body: html`
-  <section class="hero"><div class="hero-figure hero-runner" aria-hidden="true"><img src="/static/img/para/corredor.svg" alt="" width="220" height="250"></div><div class="hero-in"><h1>Sua próxima largada começa aqui</h1><p>Provas de corrida, ciclismo, triathlon e trail com inscrições abertas — com o calor, as lendas e os sabores do Pará. Escolha a sua e vá além do seu limite.</p></div></section>
+  <section class="hero"><div class="hero-figure hero-runner" aria-hidden="true"><img src="/static/img/para/corredor.svg?v=${ASSET_V}" alt="" width="220" height="250"></div><div class="hero-in"><h1>Sua próxima largada começa aqui</h1><p>Provas de corrida, ciclismo, triathlon e trail com inscrições abertas — com o calor, as lendas e os sabores do Pará. Escolha a sua e vá além do seu limite.</p></div></section>
   ${searchPanel()}
   ${await homeBanners()}
   <nav class="sport-strip" aria-label="Modalidades">${[['run', 'Corrida', 'Corrida de rua'], ['trail', 'Trail', 'Trail'], ['bike', 'Ciclismo', 'Ciclismo'], ['swim', 'Triathlon', 'Triathlon'], ['medal', 'Resultados', null]].map(([k, l, m]) => html`<a class="sport-chip" href="${m ? `/eventos?modalidade=${encodeURIComponent(m)}` : '/minha-conta/historico'}"><span class="chip-art" aria-hidden="true">${raw(art(k))}</span>${l}</a>`)}</nav>
