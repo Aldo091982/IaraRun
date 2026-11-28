@@ -661,6 +661,133 @@ const migrations = [
 )`,
   `CREATE INDEX document_analyses_doc ON document_analyses(document_id, id)`,
 ],
+// 008 vídeos do YouTube no evento e pedidos de destaque na página inicial feitos por organizadores
+[
+  `CREATE TABLE event_videos (
+  id BIGSERIAL PRIMARY KEY,
+  event_id BIGINT NOT NULL,
+  youtube_id TEXT NOT NULL,
+  title TEXT,
+  verified BIGINT NOT NULL DEFAULT 0,
+  sort BIGINT NOT NULL DEFAULT 0,
+  created_by BIGINT,
+  created_at TEXT NOT NULL DEFAULT (${NOW})
+)`,
+  `CREATE INDEX event_videos_event ON event_videos(event_id, sort, id)`,
+  `CREATE TABLE home_banner_requests (
+  id BIGSERIAL PRIMARY KEY,
+  event_id BIGINT NOT NULL,
+  org_id BIGINT NOT NULL,
+  image_path TEXT NOT NULL,
+  title TEXT NOT NULL,
+  subtitle TEXT,
+  starts_utc TEXT,
+  ends_utc TEXT,
+  status TEXT NOT NULL DEFAULT 'pending',
+  reason TEXT,
+  banner_id BIGINT,
+  requested_by BIGINT,
+  decided_by BIGINT,
+  decided_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (${NOW})
+)`,
+  `CREATE INDEX home_banner_requests_status ON home_banner_requests(status, id)`,
+  `CREATE INDEX home_banner_requests_event ON home_banner_requests(event_id, id)`,
+],
+// 009 cobranças Pix direto no banco (API Pix padrão BACEN): txid ↔ pedido; cobrança de teste sem pedido
+[
+  `CREATE TABLE pix_charges (
+  id BIGSERIAL PRIMARY KEY,
+  txid TEXT NOT NULL UNIQUE,
+  order_id BIGINT,
+  is_test BIGINT NOT NULL DEFAULT 0,
+  bank TEXT NOT NULL,
+  env TEXT NOT NULL,
+  pix_key TEXT NOT NULL,
+  amount_cents BIGINT NOT NULL,
+  copia_cola TEXT,
+  expires_at TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active',
+  e2eid TEXT,
+  paid_at TEXT,
+  last_checked_at TEXT,
+  created_by BIGINT,
+  created_at TEXT NOT NULL DEFAULT (${NOW}),
+  updated_at TEXT NOT NULL DEFAULT (${NOW})
+)`,
+  `CREATE INDEX pix_charges_order ON pix_charges(order_id, id)`,
+  `CREATE INDEX pix_charges_active ON pix_charges(status, expires_at) WHERE status='active'`,
+],
+// 010 recebimento por organização: modelo (conta do organizador × conta da plataforma), comissão,
+// dados de repasse e contas próprias (Mercado Pago por OAuth, Pix no banco) criptografados;
+// termos congelados em cada pedido; repasses com comprovante
+[
+  `ALTER TABLE organizations ADD COLUMN receiver_model TEXT`, // NULL = ainda não escolheu (cobrança real bloqueada)
+  `ALTER TABLE organizations ADD COLUMN receiver_changed_at TEXT`,
+  `ALTER TABLE organizations ADD COLUMN platform_fee_percent DOUBLE PRECISION`, // NULL = percentual padrão
+  `ALTER TABLE organizations ADD COLUMN mp_fee_mode TEXT`, // NULL = padrão | 'retain' | 'inform'
+  `ALTER TABLE organizations ADD COLUMN payout_account TEXT`, // criptografado
+  `ALTER TABLE organizations ADD COLUMN payout_account_at TEXT`,
+  `ALTER TABLE organizations ADD COLUMN mp_oauth TEXT`, // criptografado: access/refresh token
+  `ALTER TABLE organizations ADD COLUMN mp_oauth_status TEXT NOT NULL DEFAULT 'none'`, // none | connected | expired
+  `ALTER TABLE organizations ADD COLUMN mp_oauth_at TEXT`,
+  `ALTER TABLE organizations ADD COLUMN pix_bank TEXT`, // criptografado: credenciais e certificado do banco do organizador
+  `ALTER TABLE organizations ADD COLUMN pix_bank_verified TEXT`,
+  `ALTER TABLE orders ADD COLUMN receiver_model TEXT`,
+  `ALTER TABLE orders ADD COLUMN receiver_account TEXT`, // platform | org_mp | org_pix
+  `ALTER TABLE orders ADD COLUMN platform_fee_percent DOUBLE PRECISION`,
+  `ALTER TABLE orders ADD COLUMN platform_fee_cents BIGINT NOT NULL DEFAULT 0`,
+  `ALTER TABLE orders ADD COLUMN payout_id BIGINT`,
+  `CREATE INDEX orders_payout ON orders(payout_id) WHERE payout_id IS NOT NULL`,
+  `ALTER TABLE payments ADD COLUMN account TEXT NOT NULL DEFAULT 'platform'`, // platform | org:<id>
+  `ALTER TABLE payments ADD COLUMN fee_cents BIGINT`, // taxa do meio de pagamento informada pelo provedor
+  `ALTER TABLE payments ADD COLUMN marketplace_fee_cents BIGINT`, // comissão retida automaticamente (Mercado Pago)
+  `ALTER TABLE pix_charges ADD COLUMN org_id BIGINT`, // NULL = conta da plataforma
+  `CREATE TABLE payouts (
+  id BIGSERIAL PRIMARY KEY,
+  org_id BIGINT NOT NULL,
+  orders_count BIGINT NOT NULL,
+  gross_cents BIGINT NOT NULL,
+  refunded_cents BIGINT NOT NULL DEFAULT 0,
+  gateway_fee_cents BIGINT NOT NULL DEFAULT 0,
+  platform_cents BIGINT NOT NULL DEFAULT 0,
+  net_cents BIGINT NOT NULL,
+  paid_on TEXT NOT NULL,
+  receipt_key TEXT,
+  receipt_name TEXT,
+  receipt_mime TEXT,
+  note TEXT,
+  created_by BIGINT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (${NOW})
+)`,
+  `CREATE INDEX payouts_org ON payouts(org_id, id)`,
+],
+// 011 recebimentos: pagamento real × teste/demonstração (só o real entra em repasse), líquido congelado
+// no repasse (reembolso depois dele vira acerto), devoluções Pix em processamento no banco e espera
+// depois de falha na renovação do Mercado Pago do organizador
+[
+  `ALTER TABLE payments ADD COLUMN live BIGINT`, // 1 = dinheiro real · 0 = teste/demonstração · NULL = anterior (não classificado)
+  `UPDATE payments SET live=0 WHERE provider='simulator'`,
+  `ALTER TABLE orders ADD COLUMN payout_net_cents BIGINT`, // líquido do pedido no momento do repasse
+  `ALTER TABLE organizations ADD COLUMN mp_oauth_refresh_failed_at TEXT`,
+  `CREATE TABLE pix_refunds (
+  id BIGSERIAL PRIMARY KEY,
+  order_id BIGINT NOT NULL,
+  payment_id BIGINT NOT NULL,
+  txid TEXT NOT NULL,
+  e2eid TEXT NOT NULL,
+  refund_id TEXT NOT NULL,
+  amount_cents BIGINT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'processing',
+  reason TEXT,
+  last_checked_at TEXT,
+  created_by BIGINT,
+  created_at TEXT NOT NULL DEFAULT (${NOW}),
+  updated_at TEXT NOT NULL DEFAULT (${NOW})
+)`,
+  `CREATE INDEX pix_refunds_open ON pix_refunds(status, id) WHERE status='processing'`,
+  `CREATE INDEX pix_refunds_payment ON pix_refunds(payment_id)`,
+],
 ];
 
 let pool = null;

@@ -124,9 +124,12 @@ r.post('/eventos/:id/excecoes/:xid', async (req, res) => {
   if (req.body.acao === 'refund') {
     // pedido em exceção: status temporário para permitir o estorno
     await db.run("UPDATE orders SET status='paid' WHERE id=?", order.id);
-    await payments.refund({ ...order, status: 'paid' }, order.total_cents, req);
+    let rf;
+    try { rf = await payments.refund({ ...order, status: 'paid' }, order.total_cents, req); }
+    catch (e) { await db.run('UPDATE orders SET status=? WHERE id=?', order.status, order.id); throw e; } // nada foi devolvido
     await db.run("UPDATE registrations SET status='refunded', cancelled_at=? WHERE order_id=?", nowIso(), order.id);
-    await db.run("UPDATE payment_exceptions SET status='resolved', resolution='Reembolsado' WHERE id=?", x.id);
+    // Pix em processamento no banco: a consulta periódica confirma (ou abre nova exceção se o banco não devolver)
+    await db.run("UPDATE payment_exceptions SET status='resolved', resolution=? WHERE id=?", rf?.pending ? 'Devolução Pix solicitada (em processamento no banco)' : 'Reembolsado', x.id);
   } else {
     await db.tx(async () => {
       await db.run("UPDATE orders SET status='paid', paid_at=? WHERE id=?", nowIso(), order.id);
@@ -172,6 +175,7 @@ r.get('/eventos/:id/divulgacao', async (req, res) => {
     ${field('coupon_code', 'Cupom pré-preenchido (opcional)', { id: 'sl-coupon', options: [['', 'Nenhum'], ...coupons.map((c) => [c.code, c.code])], hint: coupons.length ? 'O cupom já vem preenchido na inscrição.' : 'Cadastre cupons na etapa Pagamentos do evento.' })}
     <div class="row">${field('utm_source', 'utm_source (opcional)', { id: 'sl-src', placeholder: 'instagram' })}${field('utm_medium', 'utm_medium', { id: 'sl-med', placeholder: 'social' })}${field('utm_campaign', 'utm_campaign', { id: 'sl-camp', placeholder: 'lote-1' })}</div>
     <button class="btn">Criar link</button></form></details></section></div>
+  ${await highlightBlock(req, e)}
   <section class="card"><h2>Seus links</h2>${links.length ? html`<ul class="share-links">${links.map((l) => { const url = share.shortUrl(l); return html`<li class="share-link ${l.active ? '' : 'is-off'}">
     <div class="sl-head"><strong>${l.label}</strong> ${l.is_default ? badge('Padrão', 'info') : ''} ${l.active ? '' : badge('Desativado', 'muted')}
       <span class="muted">${l.destination === 'registration' ? 'Abre a inscrição' : 'Abre a página do evento'}${l.coupon_code ? ` · cupom ${l.coupon_code}` : ''}${l.utm_source ? ` · ${[l.utm_source, l.utm_medium, l.utm_campaign].filter(Boolean).join(' / ')}` : ''}</span></div>
@@ -181,6 +185,42 @@ r.get('/eventos/:id/divulgacao', async (req, res) => {
       <a class="share-btn" href="/organizador/eventos/${e.id}/divulgacao/${l.id}/qr.png" download="qrcode-${l.code}.png">QR Code (PNG)</a></div>` : ''}
     <form method="post" action="/organizador/eventos/${e.id}/divulgacao/${l.id}/status" class="inline">${csrf(req)}<button class="linklike ${l.active ? 'danger' : ''}">${l.active ? 'Desativar link' : 'Reativar link'}</button></form></li>`; })}</ul>` : empty('Nenhum link criado.')}
   <p class="muted">Cliques contam uma vez a cada 30 minutos por pessoa; robôs das redes que geram a prévia não contam. Inscrições contam quando o pedido feito a partir do link é confirmado.</p></section>` });
+});
+// Pedido de destaque na página inicial (analisado pela administração em Administração › Banners)
+const HL_STATUS = { pending: ['Aguardando análise', 'warn'], approved: ['Aprovado', 'ok'], rejected: ['Recusado', 'danger'] };
+const HL_TZ = 'America/Sao_Paulo';
+async function highlightBlock(req, e) {
+  const list = await db.all('SELECT * FROM home_banner_requests WHERE event_id=? ORDER BY id DESC LIMIT 10', e.id);
+  const pending = list.some((q) => q.status === 'pending');
+  return html`<section class="card" id="destaque"><h2>Pedir destaque na página inicial</h2>
+  <p>Peça para o evento aparecer no carrossel da página inicial. A administração da plataforma analisa o pedido e você recebe a resposta por e-mail.</p>
+  ${list.length ? html`<ul class="banner-requests">${list.map((q) => html`<li><img src="/media/${q.image_path}" alt=""><div><strong>${q.title}</strong> ${badge(...HL_STATUS[q.status])}<br><span class="muted">Pedido em ${fmtDateTime(q.created_at, HL_TZ)} · ${q.starts_utc ? fmtDateTime(q.starts_utc, HL_TZ) : 'Imediato'} – ${q.ends_utc ? fmtDateTime(q.ends_utc, HL_TZ) : 'sem fim'}</span>${q.status === 'rejected' && q.reason ? html`<br><span>Motivo: ${q.reason}</span>` : ''}</div></li>`)}</ul>` : ''}
+  ${e.status === 'draft' ? html`<p class="muted">Publique o evento para pedir destaque.</p>` : e.status === 'cancelled' ? html`<p class="muted">Evento cancelado: não é possível pedir destaque.</p>` : pending ? html`<p class="muted">Há um pedido aguardando análise. Aguarde a resposta para enviar outro.</p>` : html`<form method="post" action="/organizador/eventos/${e.id}/divulgacao/destaque" enctype="multipart/form-data" novalidate>${csrf(req)}
+    <div class="field"><label for="hl-img">Imagem <span class="req" aria-hidden="true">*</span></label><input type="file" id="hl-img" name="image" accept="image/png,image/jpeg" required data-preview="hl-prev" aria-describedby="hl-img-hint"><small class="hint" id="hl-img-hint">JPG ou PNG até 3 MB. Recomendado 1600×600 (proporção 8:3); o texto fica sobre a parte de baixo.</small><img id="hl-prev" class="cover-prev" alt="Prévia do destaque" hidden></div>
+    <div class="row">${field('title', 'Título', { required: true, value: e.name, attrs: 'maxlength="80"', id: 'hl-title' })}${field('subtitle', 'Subtítulo (opcional)', { attrs: 'maxlength="140"', id: 'hl-sub' })}</div>
+    <div class="row">${field('starts_local', 'Início (opcional)', { type: 'datetime-local', id: 'hl-start', hint: 'Horário de Brasília. Em branco: a partir da aprovação.' })}${field('ends_local', 'Fim (opcional)', { type: 'datetime-local', id: 'hl-end', hint: 'Em branco: até a data do evento.' })}</div>
+    <button class="btn">Enviar pedido</button></form>`}</section>`;
+}
+r.post('/eventos/:id/divulgacao/destaque', upload(3).single('image'), (req, res, next) => ((req.headers['content-type'] || '').startsWith('multipart') ? csrfAfterMultipart(req, res, next) : next()), async (req, res) => {
+  const e = await ev(req, 'communication');
+  const { checkFile, store } = require('../lib/guards');
+  const { zonedToUtc } = require('../lib/util');
+  if (e.status === 'draft') throw new UserError('Publique o evento antes de pedir destaque.');
+  if (e.status === 'cancelled') throw new UserError('Evento cancelado não pode ter destaque na página inicial.');
+  if (await db.one("SELECT 1 FROM home_banner_requests WHERE event_id=? AND status='pending'", e.id)) throw new UserError('Já há um pedido de destaque aguardando análise para este evento.');
+  const b = req.body;
+  const title = String(b.title || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+  if (!title) throw new UserError('Informe o título do destaque.');
+  const starts = zonedToUtc(b.starts_local, HL_TZ);
+  const ends = zonedToUtc(b.ends_local, HL_TZ) || e.start_utc || null;
+  if (starts && ends && ends <= starts) throw new UserError('O fim deve ser depois do início.');
+  if (ends && ends <= new Date().toISOString()) throw new UserError('O fim do período já passou.');
+  const img = checkFile(req.file, ['image/png', 'image/jpeg'], 'Imagem do destaque');
+  if (!img) throw new UserError('Envie a imagem do destaque.');
+  const id = Number((await db.run('INSERT INTO home_banner_requests(event_id,org_id,image_path,title,subtitle,starts_utc,ends_utc,requested_by) VALUES(?,?,?,?,?,?,?,?)', e.id, req.org.id, store(img, { isPrivate: false }), title, String(b.subtitle || '').replace(/\s+/g, ' ').trim().slice(0, 140) || null, starts, ends, req.user.id)).lastInsertRowid);
+  await audit(req, 'home_banner_request.created', { orgId: req.org.id, entity: 'event', entityId: e.id, detail: { request: id, title } });
+  res.flash('success', 'Pedido de destaque enviado. Você receberá a resposta por e-mail.');
+  res.redirect(303, `/organizador/eventos/${e.id}/divulgacao#destaque`);
 });
 r.post('/eventos/:id/divulgacao', async (req, res) => {
   const e = await ev(req, 'communication');

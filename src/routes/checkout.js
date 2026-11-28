@@ -101,20 +101,27 @@ r.get('/pedido/:code', requireUser, async (req, res) => {
   const st = ORDER_STATUS[o.status];
   res.page({ title: `Pedido ${o.code}`, body: html`<section class="card"><p><a href="/minha-conta">← Minhas inscrições</a></p><h1>Pedido ${o.code}</h1><p>${ev.name} · ${fmtDate(ev.start_utc, ev.timezone)}</p>
   <p>${badge(st[0], st[1])} ${o.kind === 'change' ? badge('Alteração de inscrição', 'info') : ''}</p>
-  ${o.status === 'pending' ? html`<div class="alert alert-warn" role="status">Reserva válida até <strong>${fmtDateTime(o.expires_at, ev.timezone)}</strong> <span data-countdown="${o.expires_at}"></span>. Após esse horário, a vaga e o estoque são liberados.</div>` : ''}
+  ${o.status === 'pending' ? html`<div class="alert alert-warn">Reserva válida até <strong>${fmtDateTime(o.expires_at, ev.timezone)}</strong> <span data-countdown="${o.expires_at}" aria-hidden="true"></span>. Após esse horário, a vaga e o estoque são liberados.</div>` : ''}
   ${o.status === 'exception' ? html`<div class="alert alert-error">Seu pagamento foi recebido, mas precisa de análise (${o.exception_note}). O organizador entrará em contato; se não houver vaga, o valor será reembolsado.</div>` : ''}
   ${table(['Participante', 'Modalidade', 'Lote', 'Categoria', 'Kit', 'Valor', 'Situação'], regs.map((g) => [g.name, g.modality, g.lot || '—', g.category || '—', `${g.kit || '—'} ${g.kit_size || ''}`, brl(g.price_cents), require('../lib/statusLabels').statusBadge('registration', g.status)]), { emptyMsg: o.kind === 'change' ? 'Pedido de alteração.' : 'Sem inscrições neste pedido.' })}
   ${items.length ? table(['Produto', 'Qtd.', 'Valor'], items.map((i) => [`${i.name} (${i.label})`, String(i.qty), brl(i.unit_price_cents * i.qty)])) : ''}
   <dl class="totals"><dt>Subtotal</dt><dd>${brl(o.subtotal_cents)}</dd>${o.discount_cents ? html`<dt>Desconto</dt><dd>− ${brl(o.discount_cents)}</dd>` : ''}${o.fee_cents ? html`<dt>Taxa de serviço</dt><dd>${brl(o.fee_cents)}</dd>` : ''}<dt>Total</dt><dd><strong>${brl(o.total_cents)}</strong></dd></dl>
-  ${o.status === 'pending' && o.total_cents > 0 ? payBox(req, o) : ''}
+  ${o.status === 'pending' && o.total_cents > 0 ? await payBox(req, o, ev) : ''}
   ${pays.length ? html`<h2>Pagamentos</h2>${table(['Transação', 'Meio', 'Valor', 'Situação', 'Atualizado'], pays.map((p) => [p.provider_payment_id, payments.METHOD_LABEL[p.method] || p.method || '—', brl(p.amount_cents), payments.PAY_LABEL[p.status] || p.status, fmtDateTime(p.updated_at, ev.timezone)]))}` : ''}
   ${['paid', 'free'].includes(o.status) ? html`<p><a class="btn" href="/minha-conta">Ver comprovante e QR Code do kit</a> <button class="btn btn-ghost" data-print>Imprimir comprovante</button></p>` : ''}</section>` });
 });
 const MODE_TAG = { simulator: 'Demonstração', test: 'Ambiente de testes', live: null };
-function payBox(req, o) {
-  const methods = payments.availableMethods();
-  if (!methods.length) return html`<div class="alert alert-warn">Pagamentos ainda não estão habilitados nesta plataforma.</div>`;
+async function payBox(req, o, ev) {
+  // Meios da organização do evento: conta da plataforma ou conta do próprio organizador
+  const receiving = require('../lib/receiving');
+  const org = await db.one('SELECT * FROM organizations WHERE id=?', ev.org_id);
+  const { methods } = await receiving.checkoutOptions(org, o);
+  if (!methods.length) return html`<div class="alert alert-warn" role="status"><strong>${receiving.ATHLETE_BLOCKED}</strong> O organizador ainda está configurando o recebimento. Sua reserva fica guardada até o horário indicado acima; tente novamente mais tarde ou fale com o atendimento do evento.</div>`;
   const current = methods.find((m) => o.provider === m.key || String(o.provider_ref || '').startsWith(`sim-${m.key}-`))?.key || methods[0].key;
+  // Pix direto no banco mostra o QR aqui mesmo; os demais meios levam ao ambiente do provedor
+  const hasPix = methods.some((m) => m.key === 'pix_bank'); const others = methods.some((m) => m.key !== 'pix_bank');
+  const where = hasPix && others ? 'No Pix, o QR Code aparece aqui mesmo; nos demais meios, você vai para o ambiente seguro do provedor.'
+    : hasPix ? 'O QR Code do Pix aparece aqui mesmo, na plataforma.' : 'Você será levado ao ambiente seguro do meio escolhido.';
   return html`<form method="post" action="/pedido/${o.code}/pagar" class="pay-box">${csrf(req)}
     <fieldset class="pay-methods"><legend>Como você quer pagar?</legend>
     ${methods.map((m) => html`<label class="pay-option pay-${m.key}"><input type="radio" name="meio" value="${m.key}" ${m.key === current ? 'checked' : ''}>
@@ -122,7 +129,7 @@ function payBox(req, o) {
       ${MODE_TAG[m.mode] ? html`<span class="badge badge-warn">${MODE_TAG[m.mode]}</span>` : ''}</label>`)}
     </fieldset>
     <button class="btn btn-lg btn-block">Pagar ${brl(o.total_cents)}</button>
-    <p class="muted">Você será levado ao ambiente seguro do meio escolhido. A inscrição é confirmada assim que o pagamento for aprovado.</p></form>`;
+    <p class="muted">${where} A inscrição é confirmada assim que o pagamento for aprovado.</p></form>`;
 }
 r.post('/pedido/:code/pagar', requireUser, async (req, res) => {
   await db.tx(async () => await expireStale());
@@ -130,6 +137,42 @@ r.post('/pedido/:code/pagar', requireUser, async (req, res) => {
   if (o.status !== 'pending') throw new UserError('Este pedido não está aguardando pagamento.');
   const url = await payments.startCheckout(o, req.body.meio ? String(req.body.meio) : undefined);
   res.redirect(303, url);
+});
+
+// Pix direto no banco: QR + copia e cola + contagem regressiva; a página consulta a situação e redireciona.
+async function pixChargeOf(o) {
+  return await db.one("SELECT * FROM pix_charges WHERE order_id=? AND txid=? AND is_test=0", o.id, o.provider_ref || '');
+}
+r.get('/pedido/:code/pix', requireUser, async (req, res) => {
+  const o = await loadOrder(req);
+  if (o.status !== 'pending' || o.provider !== 'pix_bank') return res.redirect(303, `/pedido/${o.code}`);
+  const ch = await pixChargeOf(o);
+  if (!ch) return res.redirect(303, `/pedido/${o.code}`);
+  const ev = await db.one('SELECT name, timezone FROM events WHERE id=?', o.event_id);
+  const qr = await require('qrcode').toDataURL(ch.copia_cola, { margin: 1, width: 300 });
+  res.page({ title: `Pix — pedido ${o.code}`, body: html`<section class="card narrow pix-box" data-pix-poll="/pedido/${o.code}/pix/status" data-pix-done="/pedido/${o.code}">
+    <p><a href="/pedido/${o.code}">← Voltar ao pedido</a></p><h1>Pague com Pix</h1>
+    <p>${ev.name} · pedido ${o.code} · <strong>${brl(o.total_cents)}</strong></p>
+    <img class="pix-qr" src="${qr}" alt="QR Code Pix para pagar ${brl(o.total_cents)}" width="300" height="300">
+    <ol class="muted"><li>Abra o app do seu banco e escolha Pix › Ler QR Code (ou Pix copia e cola).</li><li>Confira o valor e o recebedor e confirme.</li><li>Esta página atualiza sozinha quando o banco confirmar.</li></ol>
+    <label for="pix-cc">Pix copia e cola</label><div class="test-row"><input id="pix-cc" readonly value="${ch.copia_cola}"><button type="button" class="btn" data-copy="${ch.copia_cola}" data-copied="Código copiado!">Copiar código</button></div>
+    <div class="alert alert-warn">Pague até <strong>${fmtDateTime(ch.expires_at, ev.timezone)}</strong> <span data-countdown="${ch.expires_at}" aria-hidden="true"></span>. Depois disso a cobrança expira e a vaga é liberada.</div>
+    <p class="muted" data-pix-state aria-live="polite">Aguardando a confirmação do banco…</p>
+    <noscript><p><a class="btn btn-ghost" href="/pedido/${o.code}">Já paguei — atualizar</a></p></noscript></section>` });
+});
+r.get('/pedido/:code/pix/status', requireUser, async (req, res) => {
+  const o = await loadOrder(req);
+  // Também logo depois do vencimento: um Pix pago no último segundo ainda é confirmado (ou vira exceção)
+  if (['pending', 'expired'].includes(o.status) && o.provider === 'pix_bank') {
+    const pixBank = require('../lib/pixBank');
+    const ch = await pixChargeOf(o);
+    // Consulta o banco no máximo a cada 8 s por cobrança (o webhook costuma chegar antes)
+    if (ch && pixBank.stillOpen(ch) && await pixBank.claimCheck(ch, 8000)) {
+      try { await payments.processPayment('pix_bank', ch.txid); } catch (e) { if (e.code !== 'config_changed') console.error('[pix banco] consulta', o.code, e.message); }
+    }
+  }
+  const now = await db.one('SELECT status FROM orders WHERE id=?', o.id);
+  res.set('Cache-Control', 'no-store').json({ status: now.status, done: now.status !== 'pending' });
 });
 
 // Retorno do PayPal após a aprovação: captura a ordem e aplica o estado lido no PayPal.

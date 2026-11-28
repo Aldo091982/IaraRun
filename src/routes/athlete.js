@@ -82,7 +82,8 @@ async function openRequest(req, g, type, payload, reason) {
 async function changeOrder(req, g, total, payload) {
   const ev = await db.one('SELECT * FROM events WHERE id=?', g.event_id);
   const c = code('A');
-  await db.run("INSERT INTO orders(code,user_id,event_id,kind,status,subtotal_cents,total_cents,expires_at,related_registration_id,change_payload) VALUES(?,?,?,'change','pending',?,?,?,?,?)", c, req.user.id, g.event_id, total, total, addMinutes(ev.reservation_minutes), g.id, JSON.stringify(payload));
+  const r = await db.run("INSERT INTO orders(code,user_id,event_id,kind,status,subtotal_cents,total_cents,expires_at,related_registration_id,change_payload) VALUES(?,?,?,'change','pending',?,?,?,?,?)", c, req.user.id, g.event_id, total, total, addMinutes(ev.reservation_minutes), g.id, JSON.stringify(payload));
+  await require('../lib/receiving').freezeOrder(Number(r.lastInsertRowid)); // modelo e comissão vigentes nesta venda
   return c;
 }
 const ensureOpen = (g) => { if (!(withinDeadline(g) && g.status === 'confirmed')) throw new UserError('Prazo de alterações encerrado ou inscrição não confirmada.'); };

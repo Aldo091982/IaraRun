@@ -106,7 +106,7 @@ test('integrações pela tela: segredo criptografado, nunca exibido, aplicado na
   const page = await adm.get('/admin/integracoes');
   for (const t of ['Mercado Pago', 'PayPal', 'PicPay', 'E-mail (servidor SMTP)', 'SMS e WhatsApp', 'Entrar com o Google', 'Consulta de CNPJ']) assert.ok(page.text.includes(t), t);
   const token = 'TEST-1234567890-segredo-de-teste';
-  await adm.post('/admin/integracoes/mercadopago', { access_token: token, webhook_secret: 'chave-webhook-xyz', receiver_model: 'undecided' });
+  await adm.post('/admin/integracoes/mercadopago', { access_token: token, webhook_secret: 'chave-webhook-xyz' });
   assert.equal(config.mp.mode, 'mp_test', 'vale na hora, sem reiniciar');
   const raw = (await db.one('SELECT value FROM settings WHERE "key"=?', 'integration:mercadopago')).value;
   assert.ok(!raw.includes(token) && !raw.includes('chave-webhook-xyz'), 'segredo não fica em texto puro no banco');
@@ -116,10 +116,12 @@ test('integrações pela tela: segredo criptografado, nunca exibido, aplicado na
   const log = await db.one("SELECT detail FROM audit_log WHERE action='integration.updated' ORDER BY id DESC LIMIT 1");
   assert.ok(!log.detail.includes(token));
   // salvar sem digitar o segredo mantém o atual; "remover" apaga
-  await adm.post('/admin/integracoes/mercadopago', { receiver_model: 'platform' });
+  // ("Quem recebe o dinheiro" deixou de ser global: cada organização escolhe em Recebimentos)
+  await adm.post('/admin/integracoes/mercadopago', { client_id: 'app-123' });
   assert.equal(config.mp.accessToken, token);
-  assert.equal(config.mp.receiverModel, 'platform');
-  await adm.post('/admin/integracoes/mercadopago', { access_token__remover: 1, webhook_secret__remover: 1, receiver_model: 'undecided' });
+  assert.equal(config.mp.clientId, 'app-123');
+  assert.doesNotMatch(again.text, /name="receiver_model"/);
+  await adm.post('/admin/integracoes/mercadopago', { access_token__remover: 1, webhook_secret__remover: 1 });
   assert.equal(config.mp.mode, 'simulator');
   // quem não é administrador não altera integrações
   const a = await f.athlete();

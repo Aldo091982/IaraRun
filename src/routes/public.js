@@ -152,10 +152,15 @@ r.get('/e/:slug', async (req, res) => {
   const now = new Date().toISOString();
   const published = await currentPublished(ev.id);
   const banners = await db.all('SELECT * FROM event_banners WHERE event_id=? ORDER BY sort, id', ev.id);
+  const yt = require('../lib/youtube');
+  const videos = yt.enabled() ? await db.all('SELECT * FROM event_videos WHERE event_id=? ORDER BY sort, id', ev.id) : [];
   const link = ev.status !== 'draft' ? await share.defaultLink(ev, null) : null;
   const shareUrl = link ? share.shortUrl(link) : url;
   const coupon = typeof req.query.cupom === 'string' ? req.query.cupom.slice(0, 40) : '';
   const regHref = `/e/${ev.slug}/inscricao${coupon ? `?cupom=${encodeURIComponent(coupon)}` : ''}`;
+  // Evento pago cuja organização ainda não tem conta pronta para receber: avisa antes da inscrição
+  const payBlocked = st === 'open' && await require('../lib/events').isPaidEvent(ev.id)
+    && !(await require('../lib/receiving').checkoutOptions(await db.one('SELECT * FROM organizations WHERE id=?', ev.org_id))).methods.length;
   res.page({ title: ev.name, ...share.eventMeta(ev), wide: true, body: html`
   ${ev.status === 'draft' ? raw('<div class="alert alert-warn">Prévia de rascunho privado — visível apenas para a equipe do organizador.</div>') : ''}
   ${ev.is_demo ? raw('<div class="alert alert-info">Evento fictício de demonstração.</div>') : ''}
@@ -167,10 +172,12 @@ r.get('/e/:slug', async (req, res) => {
       ${published ? html`<a class="btn btn-ghost" href="/e/${ev.slug}/resultados">Resultados</a>` : ''}
       ${req.user ? html`<form method="post" action="/e/${ev.slug}/favorito" class="inline">${csrf(req)}<button class="btn btn-ghost" aria-pressed="${fav ? 'true' : 'false'}">${fav ? '★ Favorito' : '☆ Favoritar'}</button></form>` : html`<a class="btn btn-ghost" href="/entrar?volta=/e/${ev.slug}">☆ Favoritar</a>`}
       ${shareMenu(ev, shareUrl)}
-      <a class="btn btn-ghost" href="/e/${ev.slug}/calendario.ics">Adicionar à agenda</a></div></div></section>
+      <a class="btn btn-ghost" href="/e/${ev.slug}/calendario.ics">Adicionar à agenda</a></div>
+    ${payBlocked ? html`<p class="alert alert-warn" role="status"><strong>${require('../lib/receiving').ATHLETE_BLOCKED}</strong> O organizador está concluindo a configuração do recebimento; volte em breve.</p>` : ''}</div></section>
   ${carousel(banners.map((b) => ({ src: `/media/${b.image_path}`, title: b.title, alt: b.title || `Banner de ${ev.name}` })), { label: `Banners de ${ev.name}`, id: 'banners-evento' })}
   <div class="cols"><div class="col-main">
     <section class="card"><h2>Sobre o evento</h2><div class="prose">${raw(paragraphs(ev.description))}</div></section>
+    ${videos.length ? html`<section class="card" id="videos"><h2>Vídeos</h2><div class="video-grid">${videos.map((v, i) => { const label = v.title || `${i + 1} de ${videos.length}, ${ev.name}`; return html`<figure class="video"><a class="yt-facade" href="${yt.watchUrl(v.youtube_id)}" data-yt="${v.youtube_id}" data-yt-title="${v.title || `Vídeo ${i + 1} de ${videos.length}, ${ev.name}`}" rel="noopener" target="_blank" aria-label="Reproduzir vídeo: ${label}"><img src="${yt.thumb(v.youtube_id)}" alt="" loading="lazy" decoding="async" width="480" height="360"><span class="yt-play" aria-hidden="true"></span></a>${v.title ? html`<figcaption>${v.title}</figcaption>` : ''}</figure>`; })}</div></section>` : ''}
     <section class="card"><h2>Modalidades e percurso</h2>${await Promise.all(mods.map(async (m) => html`<p><strong>${m.name}</strong>${m.distance_km ? ` — ${String(m.distance_km).replace('.', ',')} km` : ''}${m.start_time ? ` · largada ${m.start_time}` : ''}${m.capacity ? ` · ${Math.max(0, m.capacity - await counts.modality(m.id))} vagas restantes de ${m.capacity}` : ''}</p>`))}
       ${ev.route_info ? html`<div class="prose">${raw(paragraphs(ev.route_info))}</div>` : ''}${ev.route_url ? html`<p><a href="${ev.route_url}" rel="noopener" target="_blank">Ver mapa do percurso</a></p>` : ''}
       ${cats.length ? html`<h3>Categorias</h3><p>${cats.map((c) => c.name).join(' · ')}</p>` : ''}</section>

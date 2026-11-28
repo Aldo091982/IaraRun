@@ -131,6 +131,8 @@ async function createOrder({ user, eventId, participants, extras = [], couponCod
     const total = base + (ev.fee_payer === 'athlete' ? fee : 0);
     await db.run('UPDATE orders SET subtotal_cents=?, discount_cents=?, fee_cents=?, organizer_fee_cents=?, total_cents=?, coupon_id=? WHERE id=?',
       subtotal, discount, ev.fee_payer === 'athlete' ? fee : 0, ev.fee_payer === 'organizer' ? fee : 0, total, couponId, orderId);
+    // Modelo de recebimento e comissão vigentes nesta venda (mudanças posteriores não alteram o pedido)
+    await require('./receiving').freezeOrder(orderId);
     await audit(req, 'order.created', { entity: 'order', entityId: orderId, detail: { code: order.code, total } });
     if (total === 0) await confirmOrder(orderId, { free: true });
     return await db.one('SELECT * FROM orders WHERE id=?', orderId);

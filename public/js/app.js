@@ -47,6 +47,12 @@
     $$('input[name=person_type]', form).forEach((r) => r.addEventListener('change', apply));
     apply();
   });
+  // Dados de repasse: mostra só os campos da forma escolhida (chave Pix ou conta bancária). Sem JS, aparecem os dois grupos.
+  $$('form[data-payout-form]').forEach((form) => {
+    const sel = form.querySelector('select[name=kind]'); if (!sel) return;
+    const apply = () => { $$('[data-kind]', form).forEach((fs) => { fs.hidden = fs.dataset.kind !== sel.value; }); };
+    sel.addEventListener('change', apply); apply();
+  });
   // Consulta de CNPJ/CEP: <input data-lookup="cnpj|cep"> preenche os campos data-fill="chave" do mesmo formulário.
   // Não sobrescreve o que a pessoa digitou (só campos vazios ou preenchidos pela consulta anterior).
   $('input[data-lookup]').forEach((inp) => {
@@ -182,8 +188,35 @@
   if (navigator.share) $$('.share-opt[data-share][hidden]').forEach((b) => { b.hidden = false; });
   $$('[data-copy]').forEach((b) => b.addEventListener('click', async () => {
     const label = b.textContent;
-    try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = 'Link copiado!'; } catch (e) { const i = b.parentElement && b.parentElement.querySelector('input'); if (i) { i.focus(); i.select(); } b.textContent = 'Selecione e copie'; }
+    try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = b.dataset.copied || 'Link copiado!'; } catch (e) { const i = b.parentElement && b.parentElement.querySelector('input'); if (i) { i.focus(); i.select(); } b.textContent = 'Selecione e copie'; }
     setTimeout(() => { b.textContent = label; }, 2500);
+  }));
+
+  // Pix: consulta a situação do pedido e segue para o pedido quando o banco confirmar
+  $$('[data-pix-poll]').forEach((box) => {
+    const state = box.querySelector('[data-pix-state]'); let n = 0;
+    const poll = async () => {
+      n++;
+      try {
+        const r = await fetch(box.dataset.pixPoll, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+        const j = await r.json();
+        if (j.done) { if (state) state.textContent = j.status === 'paid' ? 'Pagamento confirmado! Abrindo o pedido…' : 'Situação atualizada. Abrindo o pedido…'; location.href = box.dataset.pixDone; return; }
+      } catch (e) { /* tenta de novo */ }
+      if (n < 360) setTimeout(poll, n < 60 ? 5000 : 15000);
+    };
+    setTimeout(poll, 4000);
+  });
+
+  // Vídeos do YouTube: miniatura leve; o player (youtube-nocookie) só carrega ao clicar. Sem JS, o link abre no YouTube.
+  $$('a.yt-facade[data-yt]').forEach((a) => a.addEventListener('click', (e) => {
+    const id = a.dataset.yt; if (!/^[A-Za-z0-9_-]{11}$/.test(id)) return;
+    e.preventDefault();
+    const f = document.createElement('iframe');
+    f.src = 'https://www.youtube-nocookie.com/embed/' + id + '?autoplay=1';
+    f.title = a.dataset.ytTitle || 'Vídeo do YouTube';
+    f.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share';
+    f.allowFullscreen = true; f.referrerPolicy = 'strict-origin-when-cross-origin'; f.className = 'yt-frame';
+    a.replaceWith(f); f.focus();
   }));
 
   // Carrossel: rolagem nativa (scroll-snap); aqui só os botões anterior/próximo e o ponto ativo

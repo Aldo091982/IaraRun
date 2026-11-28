@@ -19,7 +19,7 @@ Legenda: ✅ entregue na v1 · 🟡 parcial (o que falta está descrito) · ⏭ 
 
 ## Decisões de negócio pendentes (bloqueiam transações reais)
 
-1. **Modelo de recebimento** (`PAYMENT_RECEIVER_MODEL`): a plataforma recebe e repassa, ou cada organizador recebe na própria conta Mercado Pago (OAuth). Enquanto estiver indefinido, credenciais de produção ficam bloqueadas (`blocked_undecided`).
+1. **Modelo de recebimento**: agora é escolhido por organização ("Na minha conta" — Mercado Pago por OAuth ou Pix no banco do organizador — ou "Na conta da plataforma", com repasse), entre as formas liberadas em Administração › Recebimentos e repasses. Organização sem escolha só tem cobranças de teste. Falta decidir a comissão (padrão 0%), se a comissão é retida automaticamente no Mercado Pago e o prazo do repasse.
 2. **Condições comerciais**: taxa de serviço, taxa para eventos gratuitos e planos para múltiplos eventos. A plataforma vem sem valores (taxa padrão 0%), que a administração configura em Parâmetros.
 3. **Textos legais**: Termos de Uso, Política de Privacidade e Termos do Organizador são modelos e precisam de revisão jurídica. As versões estão em `src/lib/core.js` (`LEGAL`).
 
@@ -80,14 +80,14 @@ Legenda: ✅ entregue na v1 · 🟡 parcial (o que falta está descrito) · ⏭ 
 - ✅ Webhook com validação HMAC do `x-signature` (manifesto `id;request-id;ts`), deduplicação, consulta do pagamento no provedor, verificação de valor, moeda e beneficiário, tolerância a ordem invertida e tratamento de recusado, pendente, aprovado e reembolsado.
 - ✅ Pagamento tardio: confirma se houver vaga, senão abre exceção para o organizador reembolsar ou confirmar acima do limite.
 - ✅ Reembolso total ou parcial com permissão financeira. Conciliação. Registros de webhook sem dados pessoais. Credenciais só em variáveis de ambiente.
-- ⏭ Conexão OAuth da conta do organizador, que depende da decisão sobre o modelo de recebimento. Parcelamento, repasse e split não são prometidos.
+- ✅ Conexão OAuth (marketplace) da conta Mercado Pago do organizador: state de uso único, tokens criptografados por organização, renovação com refresh_token e comissão retida por `marketplace_fee` (opcional). Pix no banco do próprio organizador com cobrança de teste. Parcelamento não é prometido.
 
 ### 10–11. Painel do organizador e financeiro
 - ✅ Criar, editar, publicar, encerrar, reabrir, concluir, cancelar (com aviso aos inscritos) e duplicar sem dados de venda.
 - ✅ Inscritos com filtros e CSV (inclui respostas do questionário; CPF mascarado na tela; exportação auditada). Solicitações. Indicadores com horário de cálculo.
 - ✅ Equipe, comunicação, kits, resultados, suporte e orientações curtas nas telas.
 - ✅ Por evento: bruto, descontos, taxas, reembolsos e líquido, com previsto e confirmado separados. Conciliação e CSV. Taxa configurável e escolha de quem paga.
-- 🟡 Relatórios por período e por situação do pagamento: hoje só por evento e na conciliação. Valor "disponível no provedor" e repasses dependem do modelo de recebimento (⛔).
+- ✅ Extrato de recebimentos por período (vendas, taxa do meio, taxa de serviço, comissão, líquido, repasse previsto e situação) com CSV, e repasses registrados pela administração com comprovante privado. Valor "disponível no provedor" continua no painel do provedor.
 - ⏭ Planos para múltiplos eventos.
 
 ### 12. Kits

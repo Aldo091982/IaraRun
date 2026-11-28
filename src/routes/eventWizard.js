@@ -9,6 +9,7 @@ const { requireOrg, upload, checkFile, store, csrfAfterMultipart } = require('..
 const { csrf, field, steps, badge, table, tip, errorsBox, empty } = require('../views/layout');
 const { suggestFromRegulation } = require('../lib/aiAssist');
 const kitStock = require('../lib/kitStock');
+const youtube = require('../lib/youtube');
 
 const r = express.Router();
 r.use((req, res, next) => (req.path.startsWith('/cadastro') ? next('router') : next()));
@@ -54,6 +55,20 @@ async function bannersBlock(req, ev) {
   ${list.length < MAX_BANNERS ? html`<form method="post" action="${base}" enctype="multipart/form-data" class="subform">${csrf(req)}<div class="row"><div class="field"><label for="banner-img">Imagem do banner <span class="req" aria-hidden="true">*</span></label><input type="file" id="banner-img" name="image" accept="image/png,image/jpeg,image/webp" required><small class="hint">JPG, PNG ou WEBP até 3 MB.</small></div>${field('title', 'Título (opcional, usado como texto alternativo)', { id: 'banner-title', attrs: 'maxlength="80"' })}</div><button class="btn btn-sm">Adicionar banner</button></form>` : html`<p class="muted">Limite de ${MAX_BANNERS} banners atingido. Remova um para adicionar outro.</p>`}</section>`;
 }
 
+/** Vídeos do YouTube na página do evento (até 5), com título opcional, ordem e remoção. */
+async function videosBlock(req, ev) {
+  const list = await db.all('SELECT * FROM event_videos WHERE event_id=? ORDER BY sort, id', ev.id);
+  const base = `/organizador/eventos/${ev.id}/videos`;
+  const max = youtube.MAX_VIDEOS;
+  return html`<section class="card banners-admin" id="videos"><h2>Vídeos do YouTube</h2>
+  <p class="muted">Aparecem na página pública do evento (ex.: chamada da prova, percurso, edição anterior). Até ${max} vídeos públicos ou não listados.</p>
+  ${youtube.hasKey() ? '' : html`<p class="hint">Os vídeos são aceitos pelo endereço, sem conferência automática: confira se estão públicos no YouTube.</p>`}
+  ${list.length ? html`<ul class="banner-list">${list.map((v, i) => html`<li><img src="${youtube.thumb(v.youtube_id)}" alt="" loading="lazy"><div class="banner-info"><strong>${v.title || 'Sem título'}</strong><span class="muted">Posição ${i + 1} de ${list.length} · <a href="${youtube.watchUrl(v.youtube_id)}" rel="noopener" target="_blank">abrir no YouTube</a>${v.verified ? '' : ' · não conferido'}</span></div>
+    <div class="banner-actions"><form method="post" action="${base}/${v.id}/mover" class="inline">${csrf(req)}<button class="btn btn-ghost btn-sm" name="dir" value="up" ${i === 0 ? 'disabled' : ''} aria-label="Subir ${v.title || `vídeo ${i + 1}`}">↑</button><button class="btn btn-ghost btn-sm" name="dir" value="down" ${i === list.length - 1 ? 'disabled' : ''} aria-label="Descer ${v.title || `vídeo ${i + 1}`}">↓</button></form>
+    <form method="post" action="${base}/${v.id}/remover" class="inline" data-confirm="Remover este vídeo?">${csrf(req)}<button class="btn btn-ghost btn-sm danger" aria-label="Remover ${v.title || `vídeo ${i + 1}`}">Remover</button></form></div></li>`)}</ul>` : empty('Nenhum vídeo adicionado.')}
+  ${list.length < max ? html`<form method="post" action="${base}" class="subform" novalidate>${csrf(req)}<div class="row">${field('url', 'Endereço do vídeo no YouTube', { id: 'video-url', required: true, placeholder: 'https://www.youtube.com/watch?v=…', hint: 'Aceita links youtube.com/watch, youtu.be, Shorts, transmissões ao vivo e de incorporação.', attrs: 'inputmode="url" autocomplete="off"' })}${field('title', 'Título (opcional)', { id: 'video-title', attrs: 'maxlength="100"', hint: youtube.hasKey() ? 'Em branco, usamos o título do YouTube.' : '' })}</div><button class="btn btn-sm">Adicionar vídeo</button></form>` : html`<p class="muted">Limite de ${max} vídeos atingido. Remova um para adicionar outro.</p>`}</section>`;
+}
+
 async function stepForm(req, ev, step, extra = {}) {
   const v = ev || {};
   const nav = html`<div class="wizard-nav">${step > 1 && ev ? html`<a class="btn btn-ghost" href="/organizador/eventos/${ev.id}/editar?etapa=${step - 1}">Voltar</a>` : ''}<button class="btn btn-ghost" name="acao" value="salvar">Salvar rascunho</button><button class="btn" name="acao" value="avancar">Salvar e avançar</button></div>`;
@@ -75,7 +90,7 @@ async function stepForm(req, ev, step, extra = {}) {
         ${field('share_text', 'Texto curto de divulgação', { type: 'textarea', rows: 3, value: v.share_text, attrs: 'maxlength="200"', hint: 'Até 200 caracteres. Aparece abaixo do título na prévia do link. Sem texto, usamos o começo da descrição.' })}
       </fieldset>` : ''}
       ${nav}</form>
-      ${ev ? await bannersBlock(req, ev) : ''}`;
+      ${ev ? await bannersBlock(req, ev) : ''}${ev && youtube.enabled() ? await videosBlock(req, ev) : ''}`;
     case 2: return html`<form method="post" action="${action}" novalidate>${csrf(req)}
       ${require('../lib/cepProvider').enabled() ? field('cep_lookup', 'CEP do local (opcional, para preencher o endereço)', { attrs: 'inputmode="numeric" data-mask="cep" data-lookup="cep" autocomplete="off"', hint: 'Digite o CEP para preencher endereço, cidade e UF. Confira e complete com o número.' }) : ''}
       <div class="row">${field('venue', 'Local (nome)', { value: v.venue })}${field('address', 'Endereço', { value: v.address, required: true, attrs: 'data-fill="address"' })}</div>
@@ -195,6 +210,41 @@ r.post('/eventos/:id/editar', upload(3).fields([{ name: 'cover', maxCount: 1 }, 
   res.redirect(303, `/organizador/eventos/${ev.id}/editar?etapa=${next}`);
 });
 
+const videosOff = () => new UserError('Os vídeos do YouTube estão desativados pela administração da plataforma.');
+r.post('/eventos/:id/videos', async (req, res) => {
+  const ev = await loadEv(req);
+  if (!youtube.enabled()) throw videosOff();
+  const yid = youtube.parseId(req.body.url);
+  if (!yid) throw new UserError('Endereço do YouTube inválido. Use um link como https://www.youtube.com/watch?v=… ou https://youtu.be/…');
+  if (await db.one('SELECT 1 FROM event_videos WHERE event_id=? AND youtube_id=?', ev.id, yid)) throw new UserError('Este vídeo já está no evento.');
+  if ((await db.one('SELECT COUNT(*) n FROM event_videos WHERE event_id=?', ev.id)).n >= youtube.MAX_VIDEOS) throw new UserError(`Limite de ${youtube.MAX_VIDEOS} vídeos por evento.`);
+  const chk = await youtube.verify(yid);
+  if (!chk.ok) throw new UserError(chk.message);
+  const title = String(req.body.title || '').replace(/\s+/g, ' ').trim().slice(0, 100) || chk.title || null;
+  const id = await db.tx(async () => {
+    const n = await db.one('SELECT COUNT(*) n, COALESCE(MAX(sort),0) m FROM event_videos WHERE event_id=?', ev.id);
+    if (n.n >= youtube.MAX_VIDEOS) throw new UserError(`Limite de ${youtube.MAX_VIDEOS} vídeos por evento.`);
+    return Number((await db.run('INSERT INTO event_videos(event_id,youtube_id,title,verified,sort,created_by) VALUES(?,?,?,?,?,?)', ev.id, yid, title, chk.verified ? 1 : 0, n.m + 1, req.user.id)).lastInsertRowid);
+  });
+  await audit(req, 'event.video_added', { orgId: req.org.id, entity: 'event', entityId: ev.id, detail: { video: id, youtube_id: yid, verified: !!chk.verified, reason: chk.reason || null } });
+  res.flash(chk.verified ? 'success' : 'info', chk.verified ? 'Vídeo adicionado e conferido no YouTube.' : `Vídeo adicionado. ${chk.warning}`);
+  res.redirect(303, `/organizador/eventos/${ev.id}/editar?etapa=1#videos`);
+});
+r.post('/eventos/:id/videos/:vid/:acao', async (req, res) => {
+  const ev = await loadEv(req); const vid = Number(req.params.vid);
+  if (!await db.one('SELECT 1 FROM event_videos WHERE id=? AND event_id=?', vid, ev.id)) throw new UserError('Vídeo não encontrado.', 404);
+  if (req.params.acao === 'remover') await db.run('DELETE FROM event_videos WHERE id=? AND event_id=?', vid, ev.id);
+  else if (req.params.acao === 'mover') await db.tx(async () => {
+    const list = await db.all('SELECT id FROM event_videos WHERE event_id=? ORDER BY sort, id', ev.id);
+    const i = list.findIndex((x) => Number(x.id) === vid); const j = req.body.dir === 'up' ? i - 1 : i + 1;
+    if (j >= 0 && j < list.length) [list[i], list[j]] = [list[j], list[i]];
+    for (const [k, x] of list.entries()) await db.run('UPDATE event_videos SET sort=? WHERE id=?', k + 1, x.id);
+  });
+  else throw new UserError('Ação inválida.');
+  await audit(req, `event.video_${req.params.acao === 'remover' ? 'removed' : 'moved'}`, { orgId: req.org.id, entity: 'event', entityId: ev.id, detail: { video: vid } });
+  res.redirect(303, `/organizador/eventos/${ev.id}/editar?etapa=1#videos`);
+});
+
 const multipartCsrf = (req, res, next) => ((req.headers['content-type'] || '').startsWith('multipart') ? csrfAfterMultipart(req, res, next) : next());
 r.post('/eventos/:id/banners', upload(3).single('image'), multipartCsrf, async (req, res) => {
   const ev = await loadEv(req);
@@ -299,6 +349,7 @@ r.post('/eventos/:id/duplicar', async (req, res) => {
     for (const q of await db.all('SELECT * FROM questions WHERE event_id=? AND active=1', ev.id)) await db.run('INSERT INTO questions(event_id,modality_id,label,purpose,type,options,required) VALUES(?,?,?,?,?,?,?)', nid, modMap[q.modality_id] ?? null, q.label, q.purpose, q.type, q.options, q.required);
     for (const p of await db.all('SELECT * FROM pickup_points WHERE event_id=?', ev.id)) await db.run('INSERT INTO pickup_points(event_id,name) VALUES(?,?)', nid, p.name);
     for (const bn of await db.all('SELECT * FROM event_banners WHERE event_id=? ORDER BY sort, id', ev.id)) await db.run('INSERT INTO event_banners(event_id,image_path,title,sort) VALUES(?,?,?,?)', nid, bn.image_path, bn.title, bn.sort);
+    for (const v of await db.all('SELECT * FROM event_videos WHERE event_id=? ORDER BY sort, id', ev.id)) await db.run('INSERT INTO event_videos(event_id,youtube_id,title,verified,sort,created_by) VALUES(?,?,?,?,?,?)', nid, v.youtube_id, v.title, v.verified, v.sort, req.user.id);
     return nid;
   });
   await audit(req, 'event.duplicated', { orgId: req.org.id, entity: 'event', entityId: id, detail: { from: ev.id } });

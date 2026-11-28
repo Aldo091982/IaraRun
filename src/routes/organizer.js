@@ -7,7 +7,7 @@ const { html, raw, brl, fmtDateTime, fmtDate, json, UserError, nowIso, toCsv, sl
 const { fmtCnpj, isEmail, isPhone, isUrl, orgDoc } = require('../lib/docs');
 const { ORG_STATUS, PERMS, activation, assertCan, can, eventForOrg, ownerOf, refreshStatus } = require('../lib/orgs');
 const { publicStatus, PUBLIC_STATUS, eventStats } = require('../lib/events');
-const { MODE_LABEL, reconciliation, PAY_LABEL } = require('../lib/payments');
+const { reconciliation, PAY_LABEL } = require('../lib/payments');
 const { audit, sendMail, sha256 } = require('../lib/core');
 const { requireOrg, perm } = require('../lib/guards');
 const { csrf, field, badge, table, empty, tip } = require('../views/layout');
@@ -33,7 +33,7 @@ r.get('/', async (req, res) => {
     [act.items.email, 'Confirmar e-mail', owner?.email_verified_at ? null : '/minha-conta', 'Enviamos um link para o e-mail do responsável.'],
     [act.items.company && act.items.documents, 'Completar empresa e documentação', '/organizador/empresa', 'Dados da empresa, contatos e documentos.'],
     [act.items.verified, 'Resolver verificação', '/organizador/empresa', org.status === 'correction_requested' ? `Correção solicitada: ${org.status_note || ''}` : 'Nossa equipe analisa os dados e documentos.'],
-    [act.items.payments, 'Configurar recebimento pelo Mercado Pago', '/organizador/recebimentos', 'Necessário apenas para eventos pagos.'],
+    [act.items.payments, 'Escolher como receber as inscrições pagas', '/organizador/recebimentos', 'Na sua conta (Mercado Pago ou Pix do seu banco) ou na conta da plataforma, com repasse. Necessário apenas para eventos pagos.'],
     [!!first, 'Criar primeiro evento', '/organizador/eventos/novo', 'Nome, data, local e descrição.'],
     [!!hasMods, 'Configurar modalidades, categorias, lotes, vagas e kits', first ? `/organizador/eventos/${first.id}/editar?etapa=2` : '/organizador/eventos/novo', ''],
     [!!(first?.regulation), 'Adicionar regulamento e informações obrigatórias', first ? `/organizador/eventos/${first.id}/editar?etapa=6` : '/organizador/eventos/novo', ''],
@@ -45,6 +45,7 @@ r.get('/', async (req, res) => {
   res.page({ title: 'Painel do organizador', wide: true, body: html`${orgHeader(req, '/organizador')}
   ${org.status === 'correction_requested' ? html`<div class="alert alert-error"><strong>Correção solicitada pela equipe de verificação:</strong> ${org.status_note || ''} <a href="/organizador/empresa">Corrigir agora</a></div>` : ''}
   ${org.status === 'suspended' ? html`<div class="alert alert-error">Conta suspensa: publicação e recebimentos bloqueados. ${org.status_note || ''} Fale com o suporte.</div>` : ''}
+  ${await (async () => { const rc = require('../lib/receiving'); const opt = await rc.checkoutOptions(org); return opt.blocked && opt.blocked !== 'none' && evs.some((e) => e.status !== 'draft') ? html`<div class="alert alert-warn" role="status"><strong>Inscrições pagas indisponíveis no momento para os atletas.</strong> ${rc.blockText(opt.blocked, { models: (await rc.settings()).models, isOwner: req.member.role === 'owner' })} <a href="/organizador/recebimentos">${req.member.role === 'owner' ? 'Resolver em Recebimentos' : 'Ver Recebimentos'}</a></div>` : ''; })()}
   <section class="card"><div class="section-head"><h2>Primeiros passos</h2><span>${done} de ${tasks.length} concluídas</span></div>
     <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="${tasks.length}" aria-valuenow="${done}"><span style="width:${Math.round((done / tasks.length) * 100)}%"></span></div>
     <ol class="tasks">${tasks.map(([ok, label, href, hint], i) => html`<li class="${ok ? 'done' : ''}"><span class="tick" aria-hidden="true">${ok ? '✓' : i + 1}</span><div>${ok || !href ? html`<strong>${label}</strong>` : html`<a href="${href}"><strong>${label}</strong></a>`}${ok ? html` <span class="sr-only">(concluída)</span>` : ''}${hint ? html`<br><small class="muted">${hint}</small>` : ''}</div></li>`)}</ol>
@@ -120,20 +121,9 @@ r.post('/empresa/documentos', require('../lib/guards').upload(5).fields([{ name:
   res.redirect(303, '/organizador/empresa');
 });
 
-// Recebimentos
-r.get('/recebimentos', (req, res) => {
-  const o = req.org;
-  const model = { undecided: 'Não decidido — pendência de negócio registrada', platform: 'Valores recebidos pela conta da plataforma e repassados ao organizador', organizer: 'Valores recebidos diretamente na conta Mercado Pago do organizador' }[config.mp.receiverModel];
-  res.page({ title: 'Recebimentos', wide: true, body: html`${orgHeader(req, '/organizador/recebimentos')}
-  <section class="card"><h2>Recebimento pelo Mercado Pago</h2>
-  <dl class="defs"><dt>Ambiente de pagamento</dt><dd>${MODE_LABEL[config.mp.mode]}</dd><dt>Modelo de recebimento</dt><dd>${model}</dd>
-  <dt>Situação da sua conta</dt><dd>${{ none: badge('Não configurado', 'warn'), test: badge('Configurado em ambiente de testes', 'info'), live: badge('Habilitado em produção', 'ok') }[o.mp_status]}${o.mp_configured_at ? ` desde ${fmtDateTime(o.mp_configured_at)}` : ''}</dd></dl>
-  ${['simulator', 'mp_test'].includes(config.mp.mode) ? html`<p>Neste ambiente, as cobranças são de teste. Ative para criar e testar eventos pagos de ponta a ponta. Nenhum valor real será movimentado.</p>
-    ${req.member.role === 'owner' && o.mp_status === 'none' ? html`<form method="post" action="/organizador/recebimentos/teste">${csrf(req)}<button class="btn">Ativar recebimento em ambiente de testes</button></form>` : ''}` : ''}
-  ${config.mp.mode === 'mp_live' ? html`<p>Para habilitar recebimentos reais, a equipe da plataforma confirma o contrato e o modelo de recebimento. ${config.mp.receiverModel === 'organizer' ? 'A conexão da sua conta usa o fluxo de autorização oficial do Mercado Pago (OAuth) — configuração externa pendente.' : ''}</p>` : ''}
-  ${['blocked_undecided', 'disabled'].includes(config.mp.mode) ? html`<div class="alert alert-warn">Recebimentos reais ainda não estão habilitados nesta plataforma. Eventos gratuitos podem ser publicados normalmente.</div>` : ''}
-  ${tip('Pix e cartão são oferecidos conforme disponibilidade do produto Mercado Pago integrado. Parcelamento, repasse imediato e divisão automática de valores não são prometidos nesta versão.')}</section>` });
-});
+// Recebimentos: forma de recebimento, contas próprias, dados de repasse e extrato (routes/orgReceiving.js)
+r.use(require('./orgReceiving')(orgHeader));
+// Ambiente de testes (simulador ou Mercado Pago de testes): libera eventos pagos sem dinheiro real
 r.post('/recebimentos/teste', async (req, res) => {
   if (req.member.role !== 'owner') throw new UserError('Somente o responsável pode configurar recebimentos.', 403);
   if (!['simulator', 'mp_test'].includes(config.mp.mode)) throw new UserError('Ambiente de testes indisponível.');
@@ -213,7 +203,7 @@ r.get('/financeiro', perm('finance'), async (req, res) => {
   const net = (x) => x.gross - x.discounts - x.fees_org - x.refunds;
   const rec = (await reconciliation(evs.map((e) => e.id))).slice(0, 100);
   res.page({ title: 'Financeiro', wide: true, body: html`${orgHeader(req, '/organizador/financeiro')}
-  <section class="card"><div class="section-head"><h2>Resumo por evento</h2><a class="btn btn-ghost" href="/organizador/financeiro.csv">Exportar CSV</a></div>
+  <section class="card"><div class="section-head"><h2>Resumo por evento</h2><span><a class="btn btn-ghost" href="/organizador/recebimentos/extrato">Extrato de recebimentos e repasses</a> <a class="btn btn-ghost" href="/organizador/financeiro.csv">Exportar CSV</a></span></div>
   ${tip('Previsto = pedidos aguardando pagamento. Confirmado = pagamentos aprovados e validados. Disponível para saque é informado pelo Mercado Pago e depende do modelo de recebimento; consulte o painel do provedor.')}
   ${table(['Evento', 'Vendas brutas', 'Descontos', 'Taxas (organizador)', 'Reembolsos', 'Líquido confirmado', 'Previsto (pendente)', 'Exceções'], rows.map((x) => [x.name, brl(x.gross), brl(x.discounts), brl(x.fees_org), brl(x.refunds), html`<strong>${brl(net(x))}</strong>`, brl(x.predicted), x.exceptions ? badge(String(x.exceptions), 'danger') : '0']))}</section>
   <section class="card"><h2>Conciliação com o provedor</h2>${table(['Pedido', 'Situação do pedido', 'Valor', 'Transação', 'Situação no provedor', 'Reembolsado', 'Conferência'], rec.map((x) => [x.code, x.order_status, brl(x.total_cents), x.provider_payment_id ? `${x.provider} · ${x.provider_payment_id}` : '—', x.pay_status ? PAY_LABEL[x.pay_status] : '—', brl(x.refunded_cents), x.check_result === 'OK' ? badge('OK', 'ok') : badge(x.check_result, 'danger')]), { emptyMsg: 'Sem transações.' })}

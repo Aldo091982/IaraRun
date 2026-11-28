@@ -67,7 +67,9 @@ async function activation(org) {
     company: !!(org.legal_name && org.support_email && org.support_phone),
     documents: !s.require_identity_document || docs.some((d) => d.kind === 'identity'),
     verified: org.status === 'active',
-    payments: org.mp_status === 'test' || org.mp_status === 'live',
+    // Recebimento: forma de recebimento escolhida e com meio pronto (src/lib/receiving.js). A ativação
+    // "em ambiente de testes" só vale enquanto a plataforma está em testes (simulador ou Mercado Pago TEST-).
+    payments: (org.mp_status === 'test' && ['simulator', 'mp_test'].includes(config.mp.mode)) || await require('./receiving').isReady(org),
   };
   const canPublish = org.status !== 'suspended' && items.email && items.company && (!s.publish_requires_active || items.verified);
   const canReceive = canPublish && items.payments && config.mp.canCharge && org.status === 'active';

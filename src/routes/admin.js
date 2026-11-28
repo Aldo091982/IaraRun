@@ -18,7 +18,10 @@ const { statusBadge } = require('../lib/statusLabels');
 
 const r = express.Router();
 r.use(requireAdmin);
-const nav = (active) => html`<h1>Administração</h1><nav class="subnav" aria-label="Administração">${[['/admin', 'Visão geral'], ['/admin/organizadores', 'Organizadores'], ['/admin/usuarios', 'Usuários'], ['/admin/eventos', 'Eventos'], ['/admin/suporte', 'Suporte'], ['/admin/banners', 'Banners'], ['/admin/parametros', 'Parâmetros'], ['/admin/integracoes', 'Integrações'], ['/admin/mensagens', 'Mensagens'], ['/admin/auditoria', 'Auditoria']].map(([h, l]) => html`<a href="${h}" ${active === h ? raw('aria-current="page"') : ''}>${l}</a>`)}</nav>`;
+const nav = (active) => html`<h1>Administração</h1><nav class="subnav" aria-label="Administração">${[['/admin', 'Visão geral'], ['/admin/organizadores', 'Organizadores'], ['/admin/usuarios', 'Usuários'], ['/admin/eventos', 'Eventos'], ['/admin/suporte', 'Suporte'], ['/admin/banners', 'Banners'], ['/admin/parametros', 'Parâmetros'], ['/admin/recebimentos', 'Recebimentos e repasses'], ['/admin/integracoes', 'Integrações'], ['/admin/mensagens', 'Mensagens'], ['/admin/auditoria', 'Auditoria']].map(([h, l]) => html`<a href="${h}" ${active === h ? raw('aria-current="page"') : ''}>${l}</a>`)}</nav>`;
+
+// Recebimentos e repasses (regras, ajustes por organização, repasses com comprovante)
+r.use(require('./adminReceiving')(nav));
 
 const CMP = { confere: ['Confere', 'ok'], diverge: ['Diverge', 'danger'], nao_encontrado: ['Não encontrado', 'warn'] };
 function aiCard(d, a) {
@@ -43,7 +46,7 @@ r.get('/organizadores', async (req, res) => {
   const st = req.query.status;
   const orgs = await db.all(`SELECT o.*, (SELECT COUNT(*) FROM documents d WHERE d.org_id=o.id AND d.status='submitted') docs FROM organizations o ${st ? 'WHERE o.status=?' : ''} ORDER BY o.id DESC`, ...(st ? [st] : []));
   res.page({ title: 'Organizadores', wide: true, body: html`${nav('/admin/organizadores')}<form class="inline-filters filters">${field('status', 'Situação', { value: st, options: [['', 'Todas'], ...Object.entries(ORG_STATUS).map(([k, v]) => [k, v.label])] })}<button class="btn">Filtrar</button></form>
-  ${table(['Organizador', 'Documento', 'Origem dos dados', 'Situação', 'Docs a analisar', 'Recebimento', ''], orgs.map((o) => [o.trade_name || o.legal_name || '—', orgDoc(o), o.cnpj_source === 'manual' ? badge('Manual', 'warn') : badge('Consulta cadastral', 'info'), badge(ORG_STATUS[o.status].label, ORG_STATUS[o.status].tone), String(o.docs), ({ none: 'Não configurado', test: 'Teste', live: 'Produção' })[o.mp_status] || o.mp_status, html`<a href="/admin/organizadores/${o.id}">Analisar</a>`]))}` });
+  ${table(['Organizador', 'Documento', 'Origem dos dados', 'Situação', 'Docs a analisar', 'Recebimento', ''], orgs.map((o) => [o.trade_name || o.legal_name || '—', orgDoc(o), o.cnpj_source === 'manual' ? badge('Manual', 'warn') : badge('Consulta cadastral', 'info'), badge(ORG_STATUS[o.status].label, ORG_STATUS[o.status].tone), String(o.docs), html`${o.receiver_model ? ({ organizer: 'Conta do organizador', platform: 'Conta da plataforma' })[o.receiver_model] : 'Não escolhido'}${o.mp_status === 'test' ? ' · testes' : ''}`, html`<a href="/admin/organizadores/${o.id}">Analisar</a>`]))}` });
 });
 r.get('/organizadores/:id', async (req, res) => {
   const o = await db.one('SELECT * FROM organizations WHERE id=?', Number(req.params.id)); if (!o) throw new NotFound();
@@ -56,7 +59,8 @@ r.get('/organizadores/:id', async (req, res) => {
   res.page({ title: o.trade_name, wide: true, body: html`${nav('/admin/organizadores')}<section class="card"><h2>${o.trade_name} ${badge(ORG_STATUS[o.status].label, ORG_STATUS[o.status].tone)}</h2>
   <dl class="defs"><dt>${o.person_type === 'pf' ? 'Nome completo' : 'Razão social'}</dt><dd>${o.legal_name}</dd><dt>${o.person_type === 'pf' ? 'Tipo' : 'Documento'}</dt><dd>${o.person_type === 'pf' ? 'Pessoa física — ' : ''}${orgDoc(o)} — ${o.cnpj_source === 'manual' ? 'informado manualmente: conferir em fonte oficial' : `${o.cnpj_source} em ${fmtDateTime(o.cnpj_checked_at)}`}${o.cnpj_status ? ` · ${o.cnpj_status}` : ''}</dd>
   <dt>Endereço</dt><dd>${a.street || ''} ${a.number || ''} ${a.district || ''} ${a.city}/${a.state} ${a.zip || ''}</dd><dt>Responsável</dt><dd>${owner?.name} — ${owner?.email} ${owner?.email_verified_at ? badge('e-mail confirmado', 'ok') : badge('e-mail pendente', 'warn')}</dd>
-  <dt>Atendimento</dt><dd>${o.support_email} · ${o.support_phone}</dd></dl></section>
+  <dt>Atendimento</dt><dd>${o.support_email} · ${o.support_phone}</dd>
+  <dt>Recebimento</dt><dd>${await (async () => { const rc = require('../lib/receiving'); const rs = await rc.settings(); return html`${o.receiver_model ? rc.MODELS_ADMIN[o.receiver_model] : 'Forma ainda não escolhida (cobranças reais bloqueadas)'} · comissão ${rc.fmtPct(rc.feePercent(o, rs))}${o.platform_fee_percent != null ? ' (própria)' : ' (padrão)'} · <a href="/admin/recebimentos">Recebimentos e repasses</a>`; })()}</dd></dl></section>
   <section class="card"><h2>Documentos (acesso registrado)</h2>${tip('Abrir um documento gera registro de auditoria. "Enviado" não é "verificado": marque como verificado somente após conferência.')}
   ${table(['Tipo', 'Arquivo', 'Situação', 'Análise', ''], docs.map((d) => [d.kind === 'identity' ? 'Documento do responsável' : 'Comprovante de vínculo', html`<a href="/admin/documentos/${d.id}" target="_blank" rel="noopener">${d.original_name}</a>`, statusBadge('document', d.status), d.reviewed_at ? `${d.reviewer} em ${fmtDateTime(d.reviewed_at)}${d.review_note ? ` — ${d.review_note}` : ''}` : '—',
     html`<form method="post" action="/admin/documentos/${d.id}" class="inline">${csrf(req)}<input name="note" placeholder="Observação" aria-label="Observação"> <button name="decisao" value="verified" class="btn btn-sm">Verificado</button> <button name="decisao" value="rejected" class="btn btn-sm btn-ghost">Recusar</button></form>
@@ -64,7 +68,7 @@ r.get('/organizadores/:id', async (req, res) => {
   ${docs.filter((d) => analyses[d.id]).map((d) => aiCard(d, analyses[d.id]))}</section>
   <section class="card"><h2>Decisão sobre a conta</h2><form method="post" action="/admin/organizadores/${o.id}/decisao">${csrf(req)}${field('note', 'Justificativa / orientação ao organizador', { type: 'textarea' })}
   <button name="decisao" value="active" class="btn">Aprovar (ativar)</button> <button name="decisao" value="correction_requested" class="btn btn-ghost">Solicitar correção</button> <button name="decisao" value="suspended" class="btn btn-danger">Suspender</button> ${o.status === 'suspended' ? html`<button name="decisao" value="reactivate" class="btn btn-ghost">Reativar</button>` : ''}</form>
-  ${o.mp_status !== 'live' && config.mp.mode === 'mp_live' ? html`<form method="post" action="/admin/organizadores/${o.id}/recebimento" class="inline">${csrf(req)}<button class="btn btn-ghost btn-sm">Habilitar recebimento em produção (contrato confirmado)</button></form>` : ''}</section>
+  <p class="muted">Recebimento em produção: cada organização escolhe a forma de recebimento e conecta a conta dela; comissão e formas liberadas em <a href="/admin/recebimentos">Recebimentos e repasses</a>.</p></section>
   ${reqs.length ? html`<section class="card"><h2>Solicitações de acesso</h2>${table(['Pessoa', 'Mensagem', ''], reqs.map((x) => [`${x.name} (${x.email})`, x.message, html`<form method="post" action="/admin/acessos/${x.id}" class="inline">${csrf(req)}<button name="decisao" value="approve" class="btn btn-sm">Aprovar como colaborador</button> <button name="decisao" value="transfer" class="btn btn-sm btn-ghost">Tornar responsável</button> <button name="decisao" value="deny" class="btn btn-sm btn-ghost">Recusar</button></form>`]))}</section>` : ''}
   <section class="card"><h2>Histórico de decisões</h2>${table(['Data', 'Quem', 'Ação', 'Detalhe'], hist.map((h) => [fmtDateTime(h.created_at), h.name || '—', h.action, h.detail || '']))}</section>` });
 });
@@ -106,12 +110,6 @@ r.post('/organizadores/:id/decisao', async (req, res) => {
   await audit(req, `admin.org_${d}`, { orgId: o.id, entity: 'organization', entityId: o.id, detail: { note } });
   if (owner) await sendMail(owner.email, `Situação da conta de organizador: ${ORG_STATUS[d === 'reactivate' ? 'verification_pending' : d].label}`, `${o.trade_name}: ${ORG_STATUS[d === 'reactivate' ? 'verification_pending' : d].label}. ${note || ''}`);
   res.redirect(303, `/admin/organizadores/${o.id}`);
-});
-r.post('/organizadores/:id/recebimento', async (req, res) => {
-  if (config.mp.mode !== 'mp_live') throw new UserError('Produção do Mercado Pago não habilitada.');
-  await db.run("UPDATE organizations SET mp_status='live', mp_configured_at=? WHERE id=?", nowIso(), Number(req.params.id));
-  await audit(req, 'admin.org_payments_live', { orgId: Number(req.params.id) });
-  res.redirect(303, `/admin/organizadores/${req.params.id}`);
 });
 r.post('/acessos/:id', async (req, res) => {
   const a = await db.one("SELECT * FROM org_access_requests WHERE id=? AND status='pending'", Number(req.params.id)); if (!a) throw new NotFound();
@@ -215,41 +213,46 @@ function integrationStatus(id) {
     case 'mercadopago': return [MODE_LABEL[m.mp.mode], m.mp.mode === 'mp_live' ? 'ok' : m.mp.mode === 'mp_test' ? 'info' : m.mp.mode === 'simulator' ? 'warn' : 'danger'];
     case 'paypal': return [{ simulator: 'Simulador local (demonstração)', test: 'Sandbox (testes)', live: 'Produção', blocked_undecided: 'Bloqueado: defina quem recebe o dinheiro', disabled: 'Não configurado' }[m.paypal.mode], m.paypal.mode === 'live' ? 'ok' : m.paypal.mode === 'test' ? 'info' : 'warn'];
     case 'picpay': return [{ simulator: 'Simulador local (demonstração)', live: 'Produção', blocked_undecided: 'Bloqueado: defina quem recebe o dinheiro', disabled: 'Não configurado' }[m.picpay.mode], m.picpay.mode === 'live' ? 'ok' : 'warn'];
-    case 'payment_methods': return [m.paymentMethods.length ? m.paymentMethods.map((x) => ({ mercadopago: 'Mercado Pago', paypal: 'PayPal', picpay: 'PicPay' }[x])).join(', ') : 'Nenhum meio selecionado', m.paymentMethods.length ? 'ok' : 'danger'];
+    case 'payment_methods': {
+      const off = payments.unavailableSelected();
+      const on = payments.availableMethods();
+      if (!m.paymentMethods.length) return ['Nenhum meio selecionado', 'danger'];
+      return [`Oferecidos: ${on.map((x) => x.label).join(', ') || 'nenhum'}${off.length ? ` · ${off.length} marcado(s) ainda não pronto(s)` : ''}`, !on.length ? 'danger' : off.length ? 'warn' : 'ok'];
+    }
+    case 'pix_bank': {
+      const v = m.pixBankVerified;
+      return {
+        disabled: [m.pixBank.bank ? 'Incompleto: faltam credenciais, certificado ou chave Pix' : 'Não configurado', m.pixBank.bank ? 'warn' : 'muted'],
+        unverified: ['Configurado, não testado', 'warn'],
+        test: [`Funcionando (homologação) desde ${v ? fmtDateTime(v.at) : '—'}`, 'info'],
+        live: [`Funcionando desde ${v ? fmtDateTime(v.at) : '—'}`, 'ok'],
+        blocked_undecided: ['Testado, mas bloqueado: defina quem recebe o dinheiro', 'warn'],
+      }[m.pixBank.mode] || ['—', 'muted'];
+    }
     case 'mail': return m.mail.mode === 'smtp' ? [`Enviando por ${m.mail.smtpHost}`, 'ok'] : ['Não configurado: e-mails ficam só registrados', 'warn'];
     case 'messaging': return m.messaging.mode === 'twilio' ? ['Twilio ativo', 'ok'] : ['Desativado', 'muted'];
     case 'google': return [{ live: 'Ativo', simulator: 'Simulador local (demonstração)', disabled: 'Desativado: botão do Google oculto' }[m.google.mode], m.google.mode === 'live' ? 'ok' : 'warn'];
     case 'cnpj': { const p = require('../lib/cnpjProvider').current(); return p ? [`Ativa: ${p.name}`, 'ok'] : [m.cnpj.provider === 'http' ? 'Outro fornecedor sem endereço da API: manual' : 'Manual: dados ficam pendentes de verificação', 'warn']; }
     case 'cep': return m.cep.provider ? ['Ativa: ViaCEP (reserva BrasilAPI)', 'ok'] : ['Desativada: endereço preenchido manualmente', 'muted'];
     case 'doc_ai': return docAnalysis.enabled() ? [docAnalysis.autoEnabled() ? 'Ativa (automática ao receber)' : 'Ativa (pelo botão)', 'ok'] : [m.docAi.enabled === 'on' ? 'Ativada sem chave da API: não analisa' : 'Desativada', m.docAi.enabled === 'on' ? 'warn' : 'muted'];
+    case 'youtube': {
+      if (m.youtube.enabled !== 'on') return ['Desativado: vídeos ocultos', 'muted'];
+      if (!m.youtube.apiKey) return ['Ativo, sem chave: vídeos não conferidos', 'info'];
+      // Só mostra "conferida" depois de um teste (ou uso) bem-sucedido desta chave
+      const k = require('../lib/youtube').keyCheck();
+      if (!k) return ['Ativo, chave configurada (use "Testar chave" para conferir)', 'info'];
+      return k.ok ? [`Ativo, chave conferida em ${fmtDateTime(k.at)}`, 'ok'] : ['Chave recusada pelo YouTube: vídeos não conferidos', 'warn'];
+    }
     case 'analytics': return m.analytics.ga || m.analytics.metaPixel ? ['Configurado (só com consentimento)', 'ok'] : ['Não configurado', 'muted'];
     default: return ['—', 'muted'];
   }
 }
 
-function integrationField(f) {
-  const id = `f-${f.name}`;
-  const hint = f.hint ? html`<small class="hint">${f.hint}</small>` : '';
-  const envNote = f.fromEnv ? html`<small class="hint">Usando o valor padrão do servidor. Preencha aqui para substituir.</small>` : '';
-  if (f.type === 'secret') {
-    const state = f.unreadable ? badge('Salvo, mas ilegível: informe de novo', 'danger') : f.isSet ? badge(f.fromEnv ? 'Configurado no servidor (.env)' : 'Configurado', 'ok') : badge('Não configurado', 'muted');
-    return html`<div class="field"><label for="${id}">${f.label} ${state}</label>
-      <input type="password" id="${id}" name="${f.name}" autocomplete="new-password" placeholder="${f.isSet ? 'Deixe em branco para manter o atual' : ''}">${hint}
-      ${f.savedSet ? html`<label class="inline-check"><input type="checkbox" name="${f.name}__remover" value="1"> Remover o valor salvo</label>` : ''}</div>`;
-  }
-  if (f.type === 'checkboxes') {
-    const cur = Array.isArray(f.value) && f.value.length ? f.value : f.effective || [];
-    return html`<fieldset class="check-group"><legend>${f.label}</legend>${f.options.map(([v, l]) => html`<label class="inline-check"><input type="checkbox" name="${f.name}" value="${v}" ${cur.includes(v) ? 'checked' : ''}> ${l}</label>`)}${hint}</fieldset>`;
-  }
-  if (f.type === 'select') {
-    const cur = f.value !== '' ? f.value : (f.effective ?? '');
-    return html`<div class="field"><label for="${id}">${f.label}</label><select id="${id}" name="${f.name}">${f.options.map(([v, l]) => html`<option value="${v}" ${String(cur) === v ? 'selected' : ''}>${l}</option>`)}</select>${hint}${envNote}</div>`;
-  }
-  return html`<div class="field"><label for="${id}">${f.label}</label><input type="${f.type === 'number' ? 'number' : 'text'}" id="${id}" name="${f.name}" value="${f.value ?? ''}" placeholder="${f.fromEnv ? String(f.effective ?? '') : f.placeholder || ''}" autocomplete="off">${hint}${envNote}</div>`;
-}
+const { integrationField, copyField } = require('../views/integrationField');
 
 r.get('/integracoes', async (req, res) => {
   const open = String(req.query.abrir || '');
+  await require('../lib/youtube').loadKeyCheck();
   const groups = [...new Set(integrations.SPEC.map((s) => s.group))];
   const cards = {};
   for (const s of integrations.SPEC) {
@@ -259,11 +262,15 @@ r.get('/integracoes', async (req, res) => {
       : s.id === 'messaging' ? html`<form method="post" action="/admin/integracoes/messaging/teste" class="test-form">${csrf(req)}<label for="t-phone">Enviar mensagem de teste para</label><div class="test-row"><input type="tel" id="t-phone" name="to" placeholder="(11) 99999-0000" required><select name="channel" aria-label="Canal"><option value="whatsapp">WhatsApp</option><option value="sms">SMS</option></select><button class="btn btn-ghost">Enviar teste</button></div></form>`
       : s.id === 'cnpj' ? html`<form method="post" action="/admin/integracoes/cnpj/teste" class="test-form">${csrf(req)}<label for="t-cnpj">Testar consulta com o CNPJ</label><div class="test-row"><input type="text" id="t-cnpj" name="cnpj" inputmode="numeric" data-mask="cnpj" required><button class="btn btn-ghost">Testar</button></div></form>`
       : s.id === 'cep' ? html`<form method="post" action="/admin/integracoes/cep/teste" class="test-form">${csrf(req)}<label for="t-cep">Testar consulta com o CEP</label><div class="test-row"><input type="text" id="t-cep" name="cep" inputmode="numeric" value="66010-000" required><button class="btn btn-ghost">Testar</button></div></form>`
+      : s.id === 'youtube' ? html`<form method="post" action="/admin/integracoes/youtube/teste" class="test-form">${csrf(req)}<button class="btn btn-ghost">Testar chave</button></form>`
+      : s.id === 'pix_bank' ? pixBankPanel(req)
+      : s.id === 'mercadopago' ? mpOauthPanel()
+      : s.id === 'payment_methods' ? paymentMethodsWarning()
       : s.id === 'doc_ai' ? html`<div class="alert alert-warn">O documento é enviado à Anthropic para leitura. Só ative com base legal e consentimento dos titulares; há custo por uso. O resultado é uma sugestão automática: a decisão é de quem analisa.</div><form method="post" action="/admin/integracoes/doc_ai/teste" class="test-form">${csrf(req)}<button class="btn btn-ghost">Testar conexão (chamada mínima)</button></form>` : '';
     cards[s.id] = html`<details class="card integration" id="int-${s.id}" ${open === s.id ? 'open' : ''}>
       <summary><span class="int-title">${s.title}</span>${badge(label, tone)}</summary>
       <p class="muted">${s.help.replaceAll('{BASE}', config.baseUrl)}</p>
-      <form method="post" action="/admin/integracoes/${s.id}" autocomplete="off">${csrf(req)}${fields.map(integrationField)}<button class="btn">Salvar ${s.title}</button></form>
+      <form method="post" action="/admin/integracoes/${s.id}" autocomplete="off" ${s.multipart ? raw('enctype="multipart/form-data"') : ''}>${csrf(req)}${fields.map((f) => integrationField(f))}<button class="btn">Salvar ${s.title}</button></form>
       ${tests}</details>`;
   }
   const wh = await db.all('SELECT * FROM webhook_events ORDER BY id DESC LIMIT 30');
@@ -273,6 +280,103 @@ r.get('/integracoes', async (req, res) => {
   <section class="card"><h2>Últimos webhooks recebidos</h2>${table(['Data', 'Provedor', 'Recurso', 'Assinatura', 'Resultado'], wh.map((w) => [fmtDateTime(w.received_at), w.provider, w.resource_id, w.signature_ok ? 'válida' : 'inválida', w.result || '—']))}</section>` });
 });
 
+/** Conexão das contas Mercado Pago dos organizadores (OAuth/marketplace). */
+function mpOauthPanel() {
+  const ready = require('../lib/mpOauth').ready();
+  return html`<div class="alert ${ready ? 'alert-info' : 'alert-warn'}"><strong>Contas dos organizadores (marketplace):</strong>
+    ${ready ? 'conexão disponível — organizadores que escolherem "Na minha conta" já podem conectar o Mercado Pago deles.' : `conexão indisponível — preencha o client id e o client secret do aplicativo${config.mp.webhookSecret ? '' : ' e a chave secreta das notificações'}.`}
+    Regras (comissão, modelos liberados, retenção automática): <a href="/admin/recebimentos">Recebimentos e repasses</a>.</div>
+    ${copyField('mp-redirect', 'URL de redirecionamento para cadastrar no aplicativo do Mercado Pago', require('../lib/mpOauth').redirectUri())}`;
+}
+function paymentMethodsWarning() {
+  const off = payments.unavailableSelected();
+  if (!off.length) return '';
+  const why = { disabled: 'não configurado', unverified: 'configurado, aguardando a cobrança de teste', blocked_undecided: 'bloqueado até definir quem recebe o dinheiro' };
+  const many = off.length > 1;
+  return html`<div class="alert alert-warn" role="status"><strong>Atenção:</strong> ${off.map((m, i) => html`${i ? '; ' : ''}${m.label} (${why[m.mode] || 'indisponível'})`)}. ${many ? 'Esses meios estão marcados, mas não aparecem para o atleta até ficarem prontos.' : 'Esse meio está marcado, mas não aparece para o atleta até ficar pronto.'}</div>`;
+}
+function pixBankPanel(req) {
+  const pb = config.pixBank; const p = pixBank.preset(pb); const ep = pixBank.endpoints(pb);
+  const ready = pb.mode !== 'disabled';
+  const ci = pixBank.certInfo(pb);
+  const presets = Object.values(pixBank.PRESETS).map((x) => [x.label, x.production.base, x.sandbox.base, x.production.token, x.scopes || '—', x.certType === 'pfx' ? '.pfx/.p12' : '.crt + .key', x.check ? 'Confira na documentação do banco' : 'Sugestão; confira no portal do banco']);
+  return html`
+    ${p ? html`<div class="alert ${p.check ? 'alert-warn' : 'alert-info'}"><strong>${p.label}</strong> — ${p.note} Endereços em uso: API <code>${ep.base || '—'}</code>, token <code>${ep.token || '—'}</code>, escopos <code>${ep.scopes || '(nenhum)'}</code>.${p.check ? ' Os endereços sugeridos para este banco não puderam ser confirmados: confira na documentação do banco e corrija nos campos acima se preciso.' : ''}</div>` : ''}
+    ${ci ? html`<p class="muted">Certificado: ${ci.subject} — válido até ${fmtDateTime(ci.validTo)}.</p>` : ''}
+    ${p ? copyField('pix-webhook', 'Endereço do webhook (o botão "Registrar webhook" já cadastra no banco)', pixBank.webhookUrl(pb)) : html`<p class="muted">Webhook: <code>${config.baseUrl}/webhooks/pix/(banco)</code></p>`}
+    <ol class="muted"><li>Preencha os dados acima e salve.</li><li>Testar conexão (confere credenciais e certificado).</li><li>Registrar webhook.</li><li>Gerar a cobrança de teste de R$ 0,01 e pagá-la pelo app de qualquer banco.</li></ol>
+    <p class="muted">O status só passa a "Funcionando" quando a cobrança de teste for paga e confirmada pelo banco; antes disso o Pix não aparece para o atleta.</p>
+    ${ready ? html`<div class="test-row">
+      <form method="post" action="/admin/integracoes/pix_bank/token" class="test-form">${csrf(req)}<button class="btn btn-ghost">Testar conexão</button></form>
+      <form method="post" action="/admin/integracoes/pix_bank/webhook" class="test-form">${csrf(req)}<button class="btn btn-ghost">Registrar webhook</button></form>
+      <form method="post" action="/admin/integracoes/pix_bank/teste" class="test-form">${csrf(req)}<button class="btn btn-ghost">Gerar cobrança de teste de R$ 0,01</button></form></div>`
+    : html`<p class="muted">Preencha banco, client id, certificado e chave Pix e salve para liberar os testes.</p>`}
+    <details><summary>Sugestões de cada banco (editáveis nos campos acima)</summary>${table(['Banco', 'API (produção)', 'API (homologação)', 'Token (produção)', 'Escopos', 'Certificado', 'Observação'], presets)}
+    <p class="muted">${Object.values(pixBank.COMING_SOON).join(' · ')}</p></details>`;
+}
+const pixBank = require('../lib/pixBank');
+const payments = require('../lib/payments');
+const pixBack = (res) => res.redirect(303, '/admin/integracoes?abrir=pix_bank#int-pix_bank');
+r.post('/integracoes/pix_bank', upload(1).fields([{ name: 'cert', maxCount: 1 }, { name: 'key', maxCount: 1 }, { name: 'pfx', maxCount: 1 }]), csrfAfterMultipart, async (req, res) => {
+  const files = Object.fromEntries(Object.entries(req.files || {}).map(([k, v]) => [k, v[0]]));
+  let summary;
+  try { summary = await integrations.save('pix_bank', req.body, files); }
+  catch (e) { if (!(e instanceof UserError)) throw e; res.flash('error', e.message); return pixBack(res); }
+  await audit(req, 'integration.updated', { entity: 'integration', entityId: 'pix_bank', detail: { ...summary, files_sent: Object.keys(files) } });
+  res.flash('success', `Pix direto no banco: configuração salva e aplicada.${config.pixBank.mode === 'unverified' ? ' Agora gere a cobrança de teste de R$ 0,01 para liberar o Pix aos atletas.' : ''}`);
+  pixBack(res);
+});
+r.post('/integracoes/pix_bank/token', async (req, res) => {
+  let ok = false;
+  try { await pixBank.token(config.pixBank, { force: true }); ok = true; res.flash('success', 'Conexão com o banco funcionando: token obtido com o certificado.'); }
+  catch (e) { res.flash('error', `Falha no teste: ${pixBank.describeError(e)}`); }
+  await audit(req, 'integration.test', { entity: 'integration', entityId: 'pix_bank:token', detail: { ok } });
+  pixBack(res);
+});
+r.post('/integracoes/pix_bank/webhook', async (req, res) => {
+  let ok = false;
+  try { const url = await pixBank.registerWebhook(); ok = true; res.flash('success', `Webhook registrado no banco: ${url}`); }
+  catch (e) { res.flash('error', `Falha ao registrar o webhook: ${pixBank.describeError(e)}`); }
+  await audit(req, 'integration.test', { entity: 'integration', entityId: 'pix_bank:webhook', detail: { ok } });
+  pixBack(res);
+});
+r.post('/integracoes/pix_bank/teste', async (req, res) => {
+  if (config.pixBank.mode === 'disabled') { res.flash('error', 'Configure e salve o Pix direto no banco antes do teste.'); return pixBack(res); }
+  try {
+    const c = await pixBank.chargeFor({ isTest: true, amountCents: 1, expiresAt: new Date(Date.now() + 30 * 60000).toISOString(), description: 'Teste de integração IaraRun (R$ 0,01)', userId: req.user.id });
+    await audit(req, 'integration.test', { entity: 'integration', entityId: 'pix_bank:cobranca', detail: { txid: c.txid } });
+    res.redirect(303, `/admin/integracoes/pix_bank/teste/${c.txid}`);
+  } catch (e) {
+    await audit(req, 'integration.test', { entity: 'integration', entityId: 'pix_bank:cobranca', detail: { ok: false } });
+    res.flash('error', `Falha ao gerar a cobrança de teste: ${pixBank.describeError(e)}`); pixBack(res);
+  }
+});
+r.get('/integracoes/pix_bank/teste/:txid', async (req, res) => {
+  const ch = await db.one('SELECT * FROM pix_charges WHERE txid=? AND is_test=1', String(req.params.txid));
+  if (!ch) throw new NotFound();
+  const v = config.pixBankVerified;
+  const done = !!(v && v.txid === ch.txid);
+  const box = await require('../views/pixTestCharge').testChargeBox(req, ch, { done, doneText: done ? `Pagamento confirmado pelo banco em ${fmtDateTime(v.at)}. A integração está funcionando.` : '',
+    verifyAction: `/admin/integracoes/pix_bank/teste/${ch.txid}/verificar`, newAction: '/admin/integracoes/pix_bank/teste', backHref: '/admin/integracoes?abrir=pix_bank#int-pix_bank', backLabel: 'Voltar às integrações' });
+  res.page({ title: 'Cobrança de teste Pix', body: html`${nav('/admin/integracoes')}${box}` });
+});
+r.post('/integracoes/pix_bank/teste/:txid/verificar', async (req, res) => {
+  const txid = String(req.params.txid);
+  try {
+    const out = await pixBank.checkTestCharge(txid);
+    if (out.ok) res.flash('success', `Pagamento de teste confirmado pelo banco. Pix direto no banco: Funcionando.${out.refunded ? ' O R$ 0,01 foi devolvido.' : ''}`);
+    else res.flash('warn', out.reason === 'mismatch' ? 'O banco devolveu dados diferentes da cobrança criada (valor ou chave): não confirmado.' : 'O banco ainda não registrou o pagamento desta cobrança.');
+    await audit(req, 'integration.test', { entity: 'integration', entityId: 'pix_bank:verificacao', detail: { txid, ok: out.ok } });
+  } catch (e) { res.flash('error', `Falha na consulta: ${pixBank.describeError(e)}`); }
+  res.redirect(303, `/admin/integracoes/pix_bank/teste/${encodeURIComponent(txid)}`);
+});
+r.post('/integracoes/youtube/teste', async (req, res) => {
+  let ok = false;
+  try { await require('../lib/youtube').testKey(); ok = true; res.flash('success', 'Chave da YouTube Data API funcionando.'); }
+  catch (e) { res.flash('error', `Falha no teste: ${String(e.message).slice(0, 200)}`); }
+  await audit(req, 'integration.test', { entity: 'integration', entityId: 'youtube', detail: { ok } });
+  res.redirect(303, '/admin/integracoes?abrir=youtube#int-youtube');
+});
 r.post('/integracoes/doc_ai/teste', async (req, res) => {
   try { await docAnalysis.testConnection(); res.flash('success', 'Conexão com a API da Anthropic funcionando.'); }
   catch (e) { res.flash('error', `Falha no teste: ${String(e.message).slice(0, 200)}`); }
@@ -357,7 +461,57 @@ r.get('/banners', async (req, res) => {
   ${table(['', 'Banner', 'Link', 'Período', 'Situação', 'Ordem', ''], list.map((b, i) => { const [l, t] = bannerState(b); return [html`<img class="banner-thumb" src="/media/${b.image_path}" alt="">`, html`<strong>${b.title}</strong>${b.subtitle ? html`<br><span class="muted">${b.subtitle}</span>` : ''}`, b.link || '—', `${b.starts_utc ? fmtDateTime(b.starts_utc, TZ) : 'Imediato'} – ${b.ends_utc ? fmtDateTime(b.ends_utc, TZ) : 'sem fim'}`, badge(l, t),
     html`<form method="post" action="/admin/banners/${b.id}/mover" class="inline">${csrf(req)}<button class="btn btn-ghost btn-sm" name="dir" value="up" ${i === 0 ? 'disabled' : ''} aria-label="Subir ${b.title}">↑</button><button class="btn btn-ghost btn-sm" name="dir" value="down" ${i === list.length - 1 ? 'disabled' : ''} aria-label="Descer ${b.title}">↓</button></form>`,
     html`<div class="row-actions"><a href="/admin/banners?editar=${b.id}#hb-title" aria-label="Editar banner ${b.title}">Editar</a><form method="post" action="/admin/banners/${b.id}/status" class="inline">${csrf(req)}<button class="linklike" aria-label="${b.active ? 'Desativar' : 'Ativar'} banner ${b.title}">${b.active ? 'Desativar' : 'Ativar'}</button></form><form method="post" action="/admin/banners/${b.id}/excluir" class="inline" data-confirm="Excluir o banner ${b.title}?">${csrf(req)}<button class="linklike danger" aria-label="Excluir banner ${b.title}">Excluir</button></form></div>`]; }), { emptyMsg: 'Nenhum banner cadastrado.' })}
+  ${await requestsBlock(req)}
   ${bannerForm(req, editing || {})}` });
+});
+
+// Pedidos de destaque feitos por organizadores (aba Divulgação do evento)
+async function requestsBlock(req) {
+  const pend = await db.all(`SELECT q.*, e.name event_name, e.slug, o.trade_name, o.legal_name, u.email requester_email FROM home_banner_requests q JOIN events e ON e.id=q.event_id JOIN organizations o ON o.id=q.org_id LEFT JOIN users u ON u.id=q.requested_by WHERE q.status='pending' ORDER BY q.id`);
+  const period = (q) => `${q.starts_utc ? fmtDateTime(q.starts_utc, TZ) : 'Imediato'} – ${q.ends_utc ? fmtDateTime(q.ends_utc, TZ) : 'sem fim'}`;
+  return html`<section class="card" id="pedidos"><h2>Pedidos de destaque dos organizadores ${pend.length ? badge(`${pend.length} pendente(s)`, 'warn') : ''}</h2>
+  ${pend.length ? html`<ul class="banner-requests">${pend.map((q) => html`<li><img src="/media/${q.image_path}" alt="Imagem proposta para ${q.title}">
+    <div><strong>${q.title}</strong>${q.subtitle ? html`<br><span class="muted">${q.subtitle}</span>` : ''}<br><span class="muted">Evento: <a href="/e/${q.slug}" target="_blank" rel="noopener">${q.event_name}</a> · ${q.trade_name || q.legal_name} · ${period(q)} · pedido em ${fmtDateTime(q.created_at, TZ)}</span></div>
+    <div class="row-actions"><form method="post" action="/admin/banners-pedidos/${q.id}/aprovar" class="inline">${csrf(req)}<button class="btn btn-sm" aria-label="Aprovar destaque ${q.title}">Aprovar</button></form>
+    <form method="post" action="/admin/banners-pedidos/${q.id}/recusar" class="inline">${csrf(req)}<label class="sr-only" for="rq-${q.id}">Motivo da recusa de ${q.title}</label><input id="rq-${q.id}" name="reason" placeholder="Motivo da recusa" maxlength="300" required> <button class="btn btn-ghost btn-sm danger" aria-label="Recusar destaque ${q.title}">Recusar</button></form></div></li>`)}</ul>` : html`<p class="muted">Nenhum pedido pendente. Organizadores pedem destaque na aba Divulgação do evento.</p>`}</section>`;
+}
+r.post('/banners-pedidos/:id/:acao', async (req, res) => {
+  const acao = req.params.acao;
+  if (!['aprovar', 'recusar'].includes(acao)) throw new NotFound();
+  const q = await db.one("SELECT q.*, e.name event_name, e.slug, e.status event_status FROM home_banner_requests q JOIN events e ON e.id=q.event_id WHERE q.id=?", Number(req.params.id));
+  if (!q) throw new NotFound('Pedido não encontrado.');
+  if (q.status !== 'pending') throw new UserError('Este pedido já foi analisado.');
+  const requester = q.requested_by ? await db.one('SELECT email FROM users WHERE id=?', q.requested_by) : null;
+  if (acao === 'aprovar') {
+    if (q.event_status === 'draft') throw new UserError('O evento ainda é um rascunho. Aprove o destaque depois que ele for publicado.');
+    if (q.event_status === 'cancelled') throw new UserError('O evento foi cancelado: recuse o pedido (o destaque levaria a um evento cancelado).');
+    if (q.ends_utc && q.ends_utc <= nowIso()) throw new UserError(`O período pedido já terminou (${fmtDateTime(q.ends_utc, TZ)}): o banner nunca apareceria. Recuse o pedido e oriente o organizador a pedir de novo com outro período.`);
+    const bid = await db.tx(async () => {
+      const sort = (await db.one('SELECT COALESCE(MAX(sort),0)+1 n FROM home_banners')).n;
+      const id = Number((await db.run('INSERT INTO home_banners(image_path,title,subtitle,link,button_text,starts_utc,ends_utc,active,sort,created_by) VALUES(?,?,?,?,?,?,?,1,?,?)', q.image_path, q.title, q.subtitle, `/e/${q.slug}`, 'Ver evento', q.starts_utc, q.ends_utc, sort, req.user.id)).lastInsertRowid);
+      const up = await db.run("UPDATE home_banner_requests SET status='approved', banner_id=?, decided_by=?, decided_at=? WHERE id=? AND status='pending'", id, req.user.id, nowIso(), q.id);
+      if (!up.changes) throw new UserError('Este pedido já foi analisado.');
+      return id;
+    });
+    await audit(req, 'admin.home_banner_request.approved', { orgId: q.org_id, entity: 'home_banner_request', entityId: q.id, detail: { banner: bid, event: q.event_id } });
+    if (requester) await sendMail(requester.email, `Destaque aprovado — ${q.event_name}`, `O pedido de destaque "${q.title}" do evento ${q.event_name} foi aprovado e entra na página inicial ${q.starts_utc ? `a partir de ${fmtDateTime(q.starts_utc, TZ)}` : 'agora'}${q.ends_utc ? ` até ${fmtDateTime(q.ends_utc, TZ)}` : ''}.
+
+${config.baseUrl}/`);
+    res.flash('success', 'Pedido aprovado: o banner foi criado e está na lista abaixo.');
+  } else {
+    const reason = String(req.body.reason || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+    if (!reason) throw new UserError('Informe o motivo da recusa.');
+    const up = await db.run("UPDATE home_banner_requests SET status='rejected', reason=?, decided_by=?, decided_at=? WHERE id=? AND status='pending'", reason, req.user.id, nowIso(), q.id);
+    if (!up.changes) throw new UserError('Este pedido já foi analisado.');
+    await audit(req, 'admin.home_banner_request.rejected', { orgId: q.org_id, entity: 'home_banner_request', entityId: q.id, detail: { reason } });
+    if (requester) await sendMail(requester.email, `Destaque não aprovado — ${q.event_name}`, `O pedido de destaque "${q.title}" do evento ${q.event_name} não foi aprovado.
+
+Motivo: ${reason}
+
+Você pode enviar um novo pedido na aba Divulgação do evento.`);
+    res.flash('success', 'Pedido recusado. O organizador foi avisado por e-mail.');
+  }
+  res.redirect(303, '/admin/banners#pedidos');
 });
 function bannerData(req, cur = {}) {
   const b = req.body;

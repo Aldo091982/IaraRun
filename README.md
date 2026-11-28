@@ -56,19 +56,26 @@ Em **Administração › Integrações** configuram-se Mercado Pago, PayPal, Pic
 |---|---|
 | `simulator` | Sem `MP_ACCESS_TOKEN` e fora de produção. É DEMONSTRAÇÃO e não cobra nada. |
 | `mp_test` | Credencial `TEST-…` (sandbox do Mercado Pago). |
-| `mp_live` | Credencial de produção e `PAYMENT_RECEIVER_MODEL` decidido. |
-| `blocked_undecided` | Credencial de produção, mas modelo de recebimento não decidido: nenhuma cobrança. |
+| `mp_live` | Credencial de produção. Cobra de verdade só para organizações que já escolheram como recebem. |
 | `disabled` | Produção sem credencial. Eventos gratuitos funcionam normalmente. |
 
 O simulador e as rotas `/dev/*` não são montados em produção.
+
+**Quem recebe o dinheiro** é escolhido por organização (Organizador › Recebimentos), entre as formas liberadas em Administração › Recebimentos e repasses:
+
+- **Na minha conta**: o dinheiro cai na conta do organizador — Mercado Pago conectado por OAuth (marketplace) ou Pix direto no banco dele. A plataforma informa o valor devido (taxa de serviço + comissão) e, no Mercado Pago, pode retê-lo automaticamente (`marketplace_fee`).
+- **Na conta da plataforma**: a plataforma recebe e repassa o líquido; a administração registra cada repasse com data e comprovante.
+- Organização que ainda não escolheu só tem cobranças de teste/demonstração. Cada pedido guarda a forma e o percentual vigentes na venda.
+- Cada pagamento guarda se foi com dinheiro real ou de teste (simulador, sandbox, homologação do banco, credencial `TEST-`): vendas de teste aparecem no extrato marcadas como "Teste — sem valor real" e nunca entram nos totais nem nos repasses. Vendas anteriores a esta versão ficam como "acerto à parte".
+- O Pix no banco do organizador usa sempre os endereços sugeridos do banco escolhido (o organizador não informa endereços de API, por segurança); só a integração da plataforma aceita endereço próprio.
 
 ## Implantação (produção)
 
 1. Defina `APP_ENV=production`, `SESSION_SECRET` (aleatório e longo), `BASE_URL` com HTTPS e `DATABASE_URL` do PostgreSQL (versão 13 ou superior, com a extensão `citext`, disponível nos serviços gerenciados comuns; crie o banco antes). Use `DATABASE_SSL=1` se o provedor exigir SSL. Os cookies ficam `Secure` e o `trust proxy` fica ativo.
 2. Coloque o app atrás de um proxy HTTPS (Nginx, Caddy ou o balanceador da nuvem). Use processo supervisionado (systemd/PM2). Pode rodar mais de uma instância: o controle de vagas vale entre instâncias.
 3. Faça backup do PostgreSQL (o serviço gerenciado costuma oferecer) e mantenha os arquivos privados em disco persistente com backup. `PRIVATE_STORAGE_DIR` deve ficar fora de qualquer pasta servida e ter backup criptografado.
-4. Pagamentos (defina `PAYMENT_RECEIVER_MODEL` e escolha os meios em `PAYMENT_METHODS`):
-   - Mercado Pago: credenciais de produção, `MP_WEBHOOK_SECRET` e notificação em `https://SEU_DOMINIO/webhooks/mercadopago` (tópico *Pagamentos*).
+4. Pagamentos (escolha os meios em `PAYMENT_METHODS` e as regras de recebimento em Administração › Recebimentos e repasses):
+   - Mercado Pago: credenciais de produção, `MP_WEBHOOK_SECRET` e notificação em `https://SEU_DOMINIO/webhooks/mercadopago` (tópico *Pagamentos*). Para os organizadores conectarem a própria conta: client id e client secret do mesmo aplicativo (`MP_CLIENT_ID`/`MP_CLIENT_SECRET` ou a tela de integrações) e a URL de redirecionamento `https://SEU_DOMINIO/organizador/recebimentos/mercadopago/retorno` cadastrada no aplicativo.
    - PayPal: `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET`, `PAYPAL_ENV=live` e um webhook em `https://SEU_DOMINIO/webhooks/paypal` com os eventos `CHECKOUT.ORDER.APPROVED` e `PAYMENT.CAPTURE.*`; copie o ID dele para `PAYPAL_WEBHOOK_ID`.
    - PicPay: `PICPAY_TOKEN` e `PICPAY_SELLER_TOKEN`. O callback é `https://SEU_DOMINIO/webhooks/picpay`.
 5. Rode `npm run migrate` a cada versão, antes de `npm start`.

@@ -44,7 +44,8 @@ const config = {
     webhookSecret: process.env.MP_WEBHOOK_SECRET || '',
     clientId: process.env.MP_CLIENT_ID || '',
     clientSecret: process.env.MP_CLIENT_SECRET || '',
-    // Decisão de negócio pendente: 'undecided' | 'platform' | 'organizer'
+    // Legado: antes era global. Hoje cada organização escolhe (src/lib/receiving.js); 'platform' aqui
+    // só serve para migrar uma vez as organizações existentes que ainda não escolheram.
     receiverModel: process.env.PAYMENT_RECEIVER_MODEL || 'undecided',
     collectorId: process.env.MP_COLLECTOR_ID || '',
   },
@@ -59,8 +60,27 @@ const config = {
     token: process.env.PICPAY_TOKEN || '',
     sellerToken: process.env.PICPAY_SELLER_TOKEN || '',
   },
+  // Pix direto no banco (API Pix padrão BACEN, mTLS). Certificados só pela tela de integrações (criptografados)
+  // ou por variável de ambiente com o conteúdo em base64 — nunca por arquivo em pasta pública.
+  pixBank: {
+    bank: process.env.PIX_BANK || '', // inter | sicoob | bb | itau | santander | efi
+    env: process.env.PIX_BANK_ENV === 'production' ? 'production' : 'sandbox',
+    baseUrl: process.env.PIX_BANK_BASE_URL || '',
+    tokenUrl: process.env.PIX_BANK_TOKEN_URL || '',
+    scopes: process.env.PIX_BANK_SCOPES || '',
+    clientId: process.env.PIX_BANK_CLIENT_ID || '',
+    clientSecret: process.env.PIX_BANK_CLIENT_SECRET || '',
+    certType: process.env.PIX_BANK_CERT_TYPE === 'pfx' ? 'pfx' : 'pem',
+    cert: process.env.PIX_BANK_CERT_B64 || '', // base64 do .crt/.pem
+    key: process.env.PIX_BANK_KEY_B64 || '', // base64 do .key
+    pfx: process.env.PIX_BANK_PFX_B64 || '', // base64 do .pfx/.p12
+    pfxPass: process.env.PIX_BANK_PFX_PASSWORD || '',
+    pixKey: process.env.PIX_BANK_PIX_KEY || '',
+    account: process.env.PIX_BANK_ACCOUNT || '', // Inter: x-conta-corrente
+    appKey: process.env.PIX_BANK_APP_KEY || '', // Banco do Brasil: gw-dev-app-key
+  },
   // Meios oferecidos ao atleta, na ordem de exibição
-  paymentMethods: (process.env.PAYMENT_METHODS || 'mercadopago,paypal,picpay').split(',').map((s) => s.trim()).filter(Boolean),
+  paymentMethods: (process.env.PAYMENT_METHODS || 'mercadopago,pix_bank,paypal,picpay').split(',').map((s) => s.trim()).filter(Boolean),
   google: {
     clientId: process.env.GOOGLE_CLIENT_ID || '',
     clientSecret: process.env.GOOGLE_CLIENT_SECRET || '',
@@ -82,6 +102,8 @@ const config = {
     smsFrom: process.env.TWILIO_SMS_FROM || '',
     whatsappFrom: process.env.TWILIO_WHATSAPP_FROM || '',
   },
+  // Vídeos do YouTube nos eventos: 'on' (padrão) | '' (desativados). Chave da YouTube Data API v3 opcional.
+  youtube: { enabled: process.env.YOUTUBE_ENABLED === 'off' ? '' : 'on', apiKey: process.env.YOUTUBE_API_KEY || '' },
   analytics: { ga: process.env.GA_MEASUREMENT_ID || '', metaPixel: process.env.META_PIXEL_ID || '' },
 };
 if (!config.sessionSecret) throw new Error('SESSION_SECRET é obrigatório em produção');
@@ -89,7 +111,7 @@ if (config.isProd && !process.env.DATABASE_URL) throw new Error('DATABASE_URL é
 
 // Valores vindos do ambiente (.env). As integrações salvas pela administração têm prioridade
 // sobre eles; um campo deixado vazio na tela volta a usar o valor do ambiente.
-const INTEGRATION_SECTIONS = ['mp', 'paypal', 'picpay', 'google', 'cnpj', 'cep', 'docAi', 'mail', 'messaging', 'analytics'];
+const INTEGRATION_SECTIONS = ['mp', 'paypal', 'picpay', 'google', 'cnpj', 'cep', 'docAi', 'mail', 'messaging', 'analytics', 'youtube', 'pixBank'];
 config.envBaseline = JSON.parse(JSON.stringify(Object.fromEntries(INTEGRATION_SECTIONS.map((k) => [k, config[k]]).concat([['paymentMethods', config.paymentMethods]]))));
 
 /**
@@ -99,21 +121,31 @@ config.envBaseline = JSON.parse(JSON.stringify(Object.fromEntries(INTEGRATION_SE
  * Mercado Pago:
  *  simulator          -> sem credenciais, fora de produção (DEMONSTRAÇÃO)
  *  mp_test            -> credencial TEST- do Mercado Pago (sandbox)
- *  mp_live            -> credencial de produção + modelo de recebimento decidido
- *  blocked_undecided  -> credencial de produção, mas modelo de recebimento não decidido
+ *  mp_live            -> credencial de produção
  *  disabled           -> produção sem credencial: eventos pagos não vendem
+ * Quem recebe o dinheiro é escolhido por organização (src/lib/receiving.js): organização que ainda
+ * não escolheu só tem cobranças de teste/demonstração; as reais ficam bloqueadas até a escolha.
  */
+/** Identifica a configuração do Pix no banco: trocar banco, ambiente, credencial, certificado ou chave exige novo teste. */
+function pixBankFingerprint(pb) {
+  return require('node:crypto').createHash('sha256').update(JSON.stringify([pb.bank, pb.env, pb.baseUrl, pb.clientId, pb.clientSecret, pb.certType, pb.cert, pb.key, pb.pfx, pb.pixKey, pb.account])).digest('hex');
+}
+/** Pix no banco com o mínimo para cobrar: banco, client id, chave Pix e certificado. */
+const pixBankConfigured = (pb) => !!(pb && pb.bank && pb.clientId && pb.pixKey && (pb.certType === 'pfx' ? pb.pfx : pb.cert && pb.key));
+config.pixBankFingerprint = pixBankFingerprint;
+config.pixBankConfigured = pixBankConfigured;
+config.pixBankVerified = null; // { fp, at, bank, env } — lido do banco de dados em integrations.load()
 function recompute() {
   config.mp.mode = config.mp.accessToken
     ? (config.mp.accessToken.startsWith('TEST-') ? 'mp_test' : 'mp_live')
     : 'simulator';
   if (config.isProd && config.mp.mode === 'simulator') config.mp.mode = 'disabled';
-  if (config.mp.mode === 'mp_live' && config.mp.receiverModel === 'undecided') config.mp.mode = 'blocked_undecided';
-  // Modo de cada meio adicional: simulator | test | live | blocked_undecided | disabled
+  // Conexão das contas Mercado Pago dos organizadores (OAuth/marketplace): exige client id e secret do aplicativo
+  config.mp.oauthReady = !!(config.mp.clientId && config.mp.clientSecret);
+  // Modo de cada meio adicional: simulator | test | live | disabled
   const extraMode = (hasCreds, isTest) => {
     if (!hasCreds) return config.isProd ? 'disabled' : 'simulator';
-    if (isTest) return 'test';
-    return config.mp.receiverModel === 'undecided' ? 'blocked_undecided' : 'live';
+    return isTest ? 'test' : 'live';
   };
   config.paypal.mode = extraMode(!!(config.paypal.clientId && config.paypal.clientSecret), config.paypal.env !== 'live');
   // PicPay não tem ambiente de testes público: credencial configurada é sempre produção
@@ -122,8 +154,14 @@ function recompute() {
   config.google.mode = config.google.clientId && config.google.clientSecret ? 'live' : (config.isProd ? 'disabled' : 'simulator');
   config.mail.mode = config.mail.smtpHost ? 'smtp' : 'local';
   config.messaging.mode = config.messaging.provider === 'twilio' && config.messaging.twilioSid && config.messaging.twilioToken ? 'twilio' : 'off';
+  // Pix direto no banco: sem simulador. 'unverified' = configurado, aguardando a cobrança de teste
+  // confirmada pelo banco (só então aparece para o atleta). Fingerprint/verificação: src/lib/pixBank.js
+  const pb = config.pixBank;
+  if (!pixBankConfigured(pb)) pb.mode = 'disabled';
+  else if (!config.pixBankVerified || config.pixBankVerified.fp !== pixBankFingerprint(pb)) pb.mode = 'unverified';
+  else pb.mode = pb.env !== 'production' ? 'test' : 'live';
   config.mp.canCharge = ['simulator', 'mp_test', 'mp_live'].includes(config.mp.mode)
-    || ['paypal', 'picpay'].some((k) => config.paymentMethods.includes(k) && ['simulator', 'test', 'live'].includes(config[k].mode));
+    || ['paypal', 'picpay', 'pixBank'].some((k) => config.paymentMethods.includes(k === 'pixBank' ? 'pix_bank' : k) && ['simulator', 'test', 'live'].includes(config[k].mode));
 }
 config.recompute = recompute;
 config.INTEGRATION_SECTIONS = INTEGRATION_SECTIONS;

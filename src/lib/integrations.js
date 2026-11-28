@@ -29,18 +29,25 @@ function decrypt(box) {
     return Buffer.concat([d.update(Buffer.from(box.data, 'base64')), d.final()]).toString('utf8');
   } catch { return null; } // chave mudou ou valor adulterado: tratado como não configurado
 }
+/** Objeto inteiro criptografado para guardar numa coluna de texto (dados bancários, tokens, certificados). */
+const seal = (obj) => JSON.stringify(encrypt(JSON.stringify(obj)));
+function unseal(text) {
+  if (!text) return null;
+  try { const plain = decrypt(JSON.parse(text)); return plain == null ? null : JSON.parse(plain); } catch { return null; }
+}
 
 /**
  * Campos de cada integração. "target" é o caminho em config (seção.campo).
  * type: text | secret | select | checkboxes | number | email
  */
 const SPEC = [
-  { id: 'mercadopago', title: 'Mercado Pago', group: 'Pagamentos', help: 'Painel do desenvolvedor do Mercado Pago › Suas integrações › Credenciais. Use credenciais de teste (TEST-) para homologar. Notificações (webhook): {BASE}/webhooks/mercadopago, tópico Pagamentos.',
+  { id: 'mercadopago', title: 'Mercado Pago', group: 'Pagamentos', help: 'Painel do desenvolvedor do Mercado Pago › Suas integrações › Credenciais. Use credenciais de teste (TEST-) para homologar. Notificações (webhook): {BASE}/webhooks/mercadopago, tópico Pagamentos. Conexão das contas dos organizadores (marketplace/OAuth): use o client id e o client secret do mesmo aplicativo e cadastre nele a URL de redirecionamento {BASE}/organizador/recebimentos/mercadopago/retorno. Quem recebe o dinheiro é escolhido por cada organizador; regras e comissão em Administração › Recebimentos e repasses.',
     fields: [
-      { name: 'access_token', label: 'Access token', type: 'secret', target: 'mp.accessToken', hint: 'Começa com TEST- (testes) ou APP_USR- (produção).' },
-      { name: 'webhook_secret', label: 'Chave secreta das notificações (webhook)', type: 'secret', target: 'mp.webhookSecret' },
+      { name: 'access_token', label: 'Access token', type: 'secret', target: 'mp.accessToken', hint: 'Começa com TEST- (testes) ou APP_USR- (produção). É a conta da plataforma.' },
+      { name: 'webhook_secret', label: 'Chave secreta das notificações (webhook)', type: 'secret', target: 'mp.webhookSecret', hint: 'A mesma chave confere as notificações das contas conectadas dos organizadores.' },
       { name: 'collector_id', label: 'ID da conta recebedora (opcional)', type: 'text', target: 'mp.collectorId', hint: 'Confere se cada pagamento foi para a conta certa.' },
-      { name: 'receiver_model', label: 'Quem recebe o dinheiro', type: 'select', target: 'mp.receiverModel', options: [['undecided', 'Ainda não decidido (bloqueia cobranças reais)'], ['platform', 'A plataforma recebe e repassa'], ['organizer', 'Cada organizador na própria conta']], hint: 'Vale também para PayPal e PicPay em produção.' },
+      { name: 'client_id', label: 'Client ID do aplicativo (conexão das contas dos organizadores)', type: 'text', target: 'mp.clientId', hint: 'Suas integrações › aplicativo › Credenciais de produção › Client ID.' },
+      { name: 'client_secret', label: 'Client secret do aplicativo', type: 'secret', target: 'mp.clientSecret' },
     ] },
   { id: 'paypal', title: 'PayPal', group: 'Pagamentos', help: 'developer.paypal.com › Apps & Credentials. Webhook: {BASE}/webhooks/paypal com os eventos CHECKOUT.ORDER.APPROVED e PAYMENT.CAPTURE.*.',
     fields: [
@@ -55,9 +62,28 @@ const SPEC = [
       { name: 'token', label: 'x-picpay-token', type: 'secret', target: 'picpay.token' },
       { name: 'seller_token', label: 'x-seller-token', type: 'secret', target: 'picpay.sellerToken' },
     ] },
+  { id: 'pix_bank', title: 'Pix direto no banco', group: 'Pagamentos', multipart: true,
+    help: 'Cobrança Pix com QR Code e confirmação automática pela API Pix padrão do Banco Central (OAuth2 + certificado mTLS). O dinheiro cai na conta da chave Pix informada. Webhook: registrado pelo botão abaixo em {BASE}/webhooks/pix/<banco> (o banco anexa /pix). Mesmo com webhook, cada pagamento é confirmado consultando a cobrança no banco. Cora: em breve (API própria, ainda não integrada). Nubank não oferece API Pix pública para empresas.',
+    fields: [
+      { name: 'bank', label: 'Banco', type: 'select', target: 'pixBank.bank', options: [['', 'Desativado'], ['inter', 'Banco Inter'], ['sicoob', 'Sicoob'], ['bb', 'Banco do Brasil'], ['itau', 'Itaú'], ['santander', 'Santander'], ['efi', 'Efí (antiga Gerencianet)']] },
+      { name: 'env', label: 'Ambiente', type: 'select', target: 'pixBank.env', options: [['sandbox', 'Homologação (sandbox do banco)'], ['production', 'Produção']] },
+      { name: 'client_id', label: 'Client ID', type: 'text', target: 'pixBank.clientId' },
+      { name: 'client_secret', label: 'Client secret', type: 'secret', target: 'pixBank.clientSecret', hint: 'Sicoob normalmente não usa secret: deixe vazio.' },
+      { name: 'cert_type', label: 'Tipo de certificado', type: 'select', target: 'pixBank.certType', options: [['pem', 'Arquivos .crt/.pem + .key'], ['pfx', 'Arquivo .pfx/.p12 (com senha opcional)']] },
+      { name: 'cert', label: 'Certificado (.crt/.pem/.cer)', type: 'file', accept: '.crt,.pem,.cer,.der', target: 'pixBank.cert', kind: 'cert' },
+      { name: 'key', label: 'Chave privada (.key)', type: 'file', accept: '.key,.pem,.der', target: 'pixBank.key', kind: 'key' },
+      { name: 'pfx', label: 'Certificado .pfx/.p12', type: 'file', accept: '.pfx,.p12', target: 'pixBank.pfx', kind: 'pfx' },
+      { name: 'pfx_pass', label: 'Senha do .pfx/.p12', type: 'secret', target: 'pixBank.pfxPass' },
+      { name: 'pix_key', label: 'Chave Pix recebedora', type: 'text', target: 'pixBank.pixKey', hint: 'Chave cadastrada na mesma conta das credenciais (CNPJ, e-mail, telefone ou aleatória).' },
+      { name: 'account', label: 'Conta corrente (Inter: x-conta-corrente)', type: 'text', target: 'pixBank.account' },
+      { name: 'app_key', label: 'Developer application key (Banco do Brasil)', type: 'secret', target: 'pixBank.appKey' },
+      { name: 'base_url', label: 'Endereço da API Pix (opcional: substitui a sugestão)', type: 'text', target: 'pixBank.baseUrl' },
+      { name: 'token_url', label: 'Endereço do token (opcional: substitui a sugestão)', type: 'text', target: 'pixBank.tokenUrl' },
+      { name: 'scopes', label: 'Escopos (opcional: substitui a sugestão)', type: 'text', target: 'pixBank.scopes' },
+    ] },
   { id: 'payment_methods', title: 'Meios oferecidos ao atleta', group: 'Pagamentos', help: 'Escolha quais meios aparecem na tela de pagamento, entre os que estiverem configurados.',
     fields: [
-      { name: 'methods', label: 'Meios de pagamento', type: 'checkboxes', target: 'paymentMethods', options: [['mercadopago', 'Mercado Pago'], ['paypal', 'PayPal'], ['picpay', 'PicPay']] },
+      { name: 'methods', label: 'Meios de pagamento', type: 'checkboxes', target: 'paymentMethods', options: [['mercadopago', 'Mercado Pago'], ['pix_bank', 'Pix direto no banco'], ['paypal', 'PayPal'], ['picpay', 'PicPay']] },
     ] },
   { id: 'mail', title: 'E-mail (servidor SMTP)', group: 'Mensagens', help: 'Use o SMTP do seu provedor (Google Workspace, Microsoft 365, Amazon SES, SendGrid, Brevo, Mailgun, Hostgator...). Sem servidor configurado, as mensagens ficam registradas, mas não são enviadas.',
     fields: [
@@ -98,6 +124,11 @@ const SPEC = [
       { name: 'api_key', label: 'Chave da API da Anthropic', type: 'secret', target: 'docAi.apiKey', hint: 'console.anthropic.com › API keys. Começa com sk-ant-.' },
       { name: 'auto', label: 'Analisar automaticamente ao receber', type: 'select', target: 'docAi.auto', options: [['', 'Não (só pelo botão "Analisar com IA")'], ['on', 'Sim, logo após o envio do documento']] },
     ] },
+  { id: 'youtube', title: 'YouTube', group: 'Conteúdo', help: 'Permite que os organizadores mostrem vídeos do YouTube na página do evento (até 5 por evento, com carregamento leve pelo youtube-nocookie.com). A chave da YouTube Data API v3 é opcional: com ela, cada vídeo é conferido ao salvar (se existe e é público) e o título é preenchido; sem ela, o vídeo é aceito pelo endereço sem conferência. Google Cloud Console › APIs e serviços › ative "YouTube Data API v3" › Credenciais › Chave de API (restrinja à YouTube Data API v3).',
+    fields: [
+      { name: 'enabled', label: 'Vídeos nos eventos', type: 'select', target: 'youtube.enabled', options: [['on', 'Ativados'], ['', 'Desativados (vídeos ocultos e bloco removido do assistente)']] },
+      { name: 'api_key', label: 'Chave da YouTube Data API v3 (opcional)', type: 'secret', target: 'youtube.apiKey', hint: 'Começa com AIza. Usada só no servidor, nunca enviada ao navegador.' },
+    ] },
   { id: 'analytics', title: 'Medição (Google Analytics e Meta Pixel)', group: 'Marketing', help: 'Só é carregada para visitantes que aceitarem os cookies de medição.',
     fields: [
       { name: 'ga', label: 'ID do Google Analytics', type: 'text', target: 'analytics.ga', placeholder: 'G-XXXXXXXXXX' },
@@ -137,6 +168,7 @@ async function load() {
   }
   for (const sec of config.INTEGRATION_SECTIONS) Object.assign(config[sec], next[sec]);
   config.paymentMethods = next.paymentMethods;
+  try { config.pixBankVerified = await db.setting('pixbank:verified', null); } catch { config.pixBankVerified = null; }
   config.recompute();
 }
 
@@ -144,14 +176,70 @@ async function load() {
  * Salva uma integração vinda do formulário.
  * Segredo em branco mantém o atual; marcar "remover" apaga o valor salvo.
  */
-async function save(id, body) {
+/**
+ * Confere o conteúdo de um certificado/chave enviado; devolve base64 ou lança erro legível.
+ * A conexão mTLS do Node só aceita certificado e chave em PEM: arquivos em DER (binário, comum em
+ * .cer/.crt e .key exportados por alguns bancos) são convertidos para PEM antes de guardar.
+ * Um PEM com a cadeia do certificado (vários blocos) é guardado como veio.
+ */
+const isPem = (buf) => buf.toString('latin1').includes('-----BEGIN');
+function derPrivateKey(buf) {
+  for (const type of ['pkcs8', 'pkcs1', 'sec1']) { try { return crypto.createPrivateKey({ key: buf, format: 'der', type }); } catch { /* tenta o próximo */ } }
+  throw new Error('chave DER ilegível');
+}
+function checkCertFile(kind, buf, pass) {
+  const err = (m) => new (require('./util').UserError)(m);
+  if (!buf?.length || buf.length > 64 * 1024) throw err('Arquivo de certificado vazio ou grande demais (máx. 64 KB).');
+  let out = buf;
+  try {
+    if (kind === 'cert') { const x = new crypto.X509Certificate(buf); if (!isPem(buf)) out = Buffer.from(x.toString()); }
+    else if (kind === 'key') {
+      if (isPem(buf)) crypto.createPrivateKey(buf);
+      else out = Buffer.from(derPrivateKey(buf).export({ type: 'pkcs8', format: 'pem' }));
+    } else require('node:tls').createSecureContext({ pfx: buf, passphrase: pass || undefined });
+  } catch { throw err({ cert: 'Certificado inválido: envie o .crt/.pem/.cer (formato PEM ou DER).', key: 'Chave privada inválida (ou protegida por senha): envie o .key sem senha.', pfx: 'Não foi possível abrir o .pfx/.p12: confira o arquivo e a senha.' }[kind]); }
+  return out.toString('base64');
+}
+/**
+ * Certificado e chave enviados agora precisam formar um par (senão o banco recusa a conexão com um
+ * erro difícil de entender). Só confere quando os dois arquivos abrem; valores antigos ilegíveis não bloqueiam.
+ */
+function checkCertPair(fields, next, files) {
+  const certF = fields.find((f) => f.kind === 'cert'); const keyF = fields.find((f) => f.kind === 'key');
+  if (!certF || !keyF || !(files[certF.name] || files[keyF.name]) || !next[certF.name] || !next[keyF.name]) return;
+  let x, k;
+  try { x = new crypto.X509Certificate(Buffer.from(decrypt(next[certF.name]) || '', 'base64')); k = crypto.createPrivateKey(Buffer.from(decrypt(next[keyF.name]) || '', 'base64')); } catch { return; }
+  if (!x.checkPrivateKey(k)) throw new (require('./util').UserError)('O certificado e a chave privada não são do mesmo par: envie o .crt e o .key gerados juntos para esta integração.');
+}
+
+async function save(id, body, files = {}) {
   const s = byId[id];
   if (!s) throw Object.assign(new Error('Integração desconhecida.'), { status: 404 });
   const row = await db.one('SELECT value FROM settings WHERE "key"=?', `integration:${id}`);
   const current = row ? JSON.parse(row.value) : {};
+  const next = mergeFields(s.fields, body, files, current);
+  await db.setSetting(`integration:${id}`, next);
+  await load();
+  return summarize(s.fields, next);
+}
+/** Resumo para a auditoria: nunca inclui valores de segredos nem de arquivos. */
+const summarize = (fields, next) => Object.fromEntries(fields.map((f) => [f.name, ['secret', 'file'].includes(f.type) ? (next[f.name] ? 'definido' : 'vazio') : (next[f.name] ?? 'ambiente')]));
+
+/**
+ * Junta o formulário com os valores atuais (já no formato guardado: segredos e arquivos cifrados).
+ * Segredo/arquivo em branco mantém o atual; "__remover" apaga. Usado também pelas contas próprias dos organizadores.
+ */
+function mergeFields(fields, body, files = {}, current = {}) {
   const next = {};
-  for (const f of s.fields) {
-    if (f.type === 'secret') {
+  for (const f of fields) {
+    if (f.type === 'file') {
+      const file = files[f.name];
+      if (body[`${f.name}__remover`]) continue;
+      if (file) {
+        const pass = String(body.pfx_pass ?? '').trim() || (current.pfx_pass?.enc ? decrypt(current.pfx_pass) : '');
+        next[f.name] = encrypt(checkCertFile(f.kind, file.buffer, pass));
+      } else if (current[f.name]) next[f.name] = current[f.name];
+    } else if (f.type === 'secret') {
       const typed = String(body[f.name] ?? '').trim();
       if (body[`${f.name}__remover`]) continue;
       if (typed) next[f.name] = encrypt(typed);
@@ -171,11 +259,11 @@ async function save(id, body) {
       if (v) next[f.name] = v;
     }
   }
-  await db.setSetting(`integration:${id}`, next);
-  await load();
-  // Resumo para a auditoria: nunca inclui valores de segredos
-  return Object.fromEntries(s.fields.map((f) => [f.name, f.type === 'secret' ? (next[f.name] ? 'definido' : 'vazio') : (next[f.name] ?? 'ambiente')]));
+  checkCertPair(fields, next, files);
+  return next;
 }
+/** Decifra um conjunto guardado (segredos cifrados viram texto; ilegível = null). */
+const openValues = (raw) => Object.fromEntries(Object.entries(raw || {}).map(([k, v]) => [k, v && typeof v === 'object' && v.enc ? decrypt(v) : v]));
 
 /** Situação de cada campo para a tela (segredos aparecem só como configurado/não). */
 async function formState(id) {
@@ -184,9 +272,9 @@ async function formState(id) {
     const saved = vals[f.name];
     const effective = getPath(config, f.target);
     const envVal = getPath(config.envBaseline, f.target);
-    if (f.type === 'secret') return { ...f, isSet: !!effective, fromEnv: !saved && !!envVal, savedSet: !!saved, unreadable: saved === null };
+    if (f.type === 'secret' || f.type === 'file') return { ...f, isSet: !!effective, fromEnv: !saved && !!envVal, savedSet: !!saved, unreadable: saved === null };
     return { ...f, value: saved ?? '', effective, fromEnv: (saved === undefined || saved === '') && envVal !== undefined && envVal !== '' && !(Array.isArray(envVal)) };
   });
 }
 
-module.exports = { SPEC, byId, load, save, formState, stored, encrypt, decrypt };
+module.exports = { SPEC, byId, load, save, formState, stored, encrypt, decrypt, seal, unseal, mergeFields, summarize, openValues, getPath, checkCertFile };

@@ -1,6 +1,5 @@
 'use strict';
 const db = require('../db');
-const config = require('../config');
 const { activation } = require('./orgs');
 const { nowIso, someAsync, everyAsync } = require('./util');
 
@@ -93,8 +92,13 @@ async function publishChecklist(ev, org) {
   const act = await activation(org);
   if (!act.canPublish) p.push({ msg: 'A conta do organizador ainda não atende aos requisitos de ativação para publicar.', href: '/organizador' });
   if (await isPaidEvent(ev.id)) {
-    if (!act.items.payments) p.push({ msg: 'Evento pago: configure o recebimento pelo Mercado Pago.', href: '/organizador/recebimentos' });
-    else if (!config.mp.canCharge) p.push({ msg: 'Recebimentos indisponíveis neste ambiente (credenciais ou modelo de recebimento pendentes).', href: '/organizador/recebimentos' });
+    if (!act.items.payments) p.push({ msg: 'Evento pago: configure o recebimento (menu Recebimentos).', href: '/organizador/recebimentos' });
+    else {
+      // Meios da organização: contas da plataforma ou a conta do próprio organizador (Mercado Pago/Pix)
+      const receiving = require('./receiving');
+      const opt = await receiving.checkoutOptions(org);
+      if (!opt.methods.length) p.push({ msg: receiving.blockText(opt.blocked || 'none', { models: (await receiving.settings()).models }), href: '/organizador/recebimentos' });
+    }
   }
   return p;
 }
