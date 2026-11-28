@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 220">
+  <!-- Mangueira de Belém (ilustração própria) -->
+  <path d="M92 220c4-40 2-70-10-96l14 4c4 18 8 30 8 30 6-14 14-26 26-34l8 8c-14 12-22 30-24 52-2 14 0 26 2 36z" fill="#5a3a22"/>
+  <g fill="#1f6b3a">
+    <circle cx="100" cy="74" r="58"/><circle cx="48" cy="96" r="40"/><circle cx="152" cy="96" r="40"/>
+    <circle cx="70" cy="44" r="36"/><circle cx="132" cy="44" r="36"/><circle cx="100" cy="118" r="38"/>
+  </g>
+  <g fill="#2e8b4a" opacity=".9"><circle cx="80" cy="60" r="22"/><circle cx="128" cy="86" r="24"/><circle cx="56" cy="104" r="18"/><circle cx="104" cy="30" r="20"/></g>
+  <g fill="#f29e1f"><ellipse cx="66" cy="124" rx="7" ry="10"/><ellipse cx="138" cy="122" rx="7" ry="10"/><ellipse cx="112" cy="140" rx="6" ry="9"/><ellipse cx="40" cy="110" rx="6" ry="9"/><ellipse cx="160" cy="108" rx="6" ry="9"/></g>
+  <g fill="#e2681e"><ellipse cx="68" cy="128" rx="4" ry="5"/><ellipse cx="140" cy="126" rx="4" ry="5"/></g>
+</svg>

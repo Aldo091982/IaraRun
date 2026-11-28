@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 640" preserveAspectRatio="xMidYMid slice">
+  <!-- Pôr do sol na baía, mangueiras e boto (ilustração própria) -->
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a0f33"/><stop offset=".45" stop-color="#7a2a52"/><stop offset=".75" stop-color="#e2683a"/><stop offset="1" stop-color="#f2b705"/></linearGradient>
+    <linearGradient id="river" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8a3a3a"/><stop offset="1" stop-color="#1c1024"/></linearGradient>
+    <radialGradient id="sun" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#ffe27a"/><stop offset=".6" stop-color="#f2b705"/><stop offset="1" stop-color="#f2b705" stop-opacity="0"/></radialGradient>
+  </defs>
+  <rect width="1600" height="640" fill="url(#sky)"/>
+  <circle cx="1120" cy="430" r="150" fill="url(#sun)"/>
+  <circle cx="1120" cy="430" r="70" fill="#ffd34d"/>
+  <rect y="450" width="1600" height="190" fill="url(#river)"/>
+  <g stroke="#ffd34d" stroke-linecap="round" opacity=".55"><path d="M1040 480h160" stroke-width="6"/><path d="M1060 505h120" stroke-width="5"/><path d="M1080 530h80" stroke-width="4"/><path d="M1095 555h50" stroke-width="3"/></g>
+  <!-- cidade ao longe -->
+  <g fill="#3a1630" opacity=".85"><path d="M560 450v-36h30v-20h24v56zM630 450v-60h18v-14h12v14h18v60zM700 450v-28h40v28zM750 450v-46l26-16 26 16v46zM820 450v-34h46v34zM880 450v-52h22v52z"/></g>
+  <!-- mangueiras à esquerda e à direita -->
+  <g fill="#14101c">
+    <path d="M0 450V250c40-40 110-50 160-20 40-36 120-30 160 10 40 0 70 30 70 70 30 20 30 70 0 90-30 20-60 20-80 10-20 30-70 40-100 20l-6 70h-30l-4-60c-40 10-80 0-100-30-30 10-60 0-70-20z"/>
+    <path d="M1600 450V230c-50-30-120-30-160 10-40-30-110-20-140 20-50 0-80 40-70 80-30 30-10 80 30 90 30 10 60 0 80-20 30 30 80 30 110 10l6 30h30l4-40c30 10 70 0 90-20 10 0 20-10 20-20z"/>
+  </g>
+  <!-- boto saltando -->
+  <g transform="translate(1290 470) scale(.9)">
+    <path d="M18 62c22-40 70-60 116-50 18 4 30 10 38 20l20-4c-4 6-10 10-18 12 2 6 0 12-4 14-28-10-56-8-84 4-22 10-44 18-68 4z" fill="#f08aa8"/>
+    <path d="M96 18c6-12 14-18 24-20-4 8-4 14-2 20z" fill="#d75b85"/>
+    <circle cx="160" cy="30" r="4" fill="#2a0f33"/>
+  </g>
+  <g fill="none" stroke="#f6c9d6" stroke-width="4" stroke-linecap="round" opacity=".6"><path d="M1260 560c20-10 40-10 60 0s40 10 60 0"/><path d="M1400 590c16-8 32-8 48 0"/></g>
+  <!-- ondas do rio -->
+  <g fill="none" stroke="#f2b705" stroke-width="3" opacity=".25"><path d="M0 600c40-12 80-12 120 0s80 12 120 0 80-12 120 0 80 12 120 0 80-12 120 0"/><path d="M800 620c40-12 80-12 120 0s80 12 120 0 80-12 120 0 80 12 120 0 80-12 120 0"/></g>
+</svg>

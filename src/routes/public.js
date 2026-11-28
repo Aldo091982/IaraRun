@@ -56,6 +56,19 @@ async function platformStats() {
 platformStats.reset = () => { statsCache = { at: 0, value: null }; };
 const fmtInt = (n) => Number(n || 0).toLocaleString('pt-BR');
 
+// Cultura paraense: ilustrações próprias e textos curtos
+const CULTURA = [
+  ['iara', 'Iara', "A mãe-d'água dos rios amazônicos, que dá nome à plataforma. Encanta quem passa pela beira do rio.", '#1f8f8a'],
+  ['boto', 'Boto-cor-de-rosa', 'Diz a lenda que, nas noites de festa, ele vira um rapaz de chapéu branco e dança até o amanhecer.', '#f08aa8'],
+  ['tacaca', 'Tacacá', 'Tucupi, goma, jambu e camarão na cuia: o sabor de fim de tarde que dá energia para o próximo treino.', '#f2b705'],
+  ['mangueira', 'Mangueiras', 'Os túneis verdes de Belém, a "cidade das mangueiras", fazem sombra para quem corre nas ruas.', '#1f6b3a'],
+  ['acai', 'Açaí', 'Do açaizeiro para a mesa: força da floresta para atletas de verdade.', '#4a1d4f'],
+];
+function culturaSection() {
+  return html`<section class="cultura" aria-labelledby="cultura-title"><div class="section-head"><h2 id="cultura-title">Correr no Pará tem outro sabor</h2></div>
+  <p class="cultura-intro">Lendas, sabores e paisagens que inspiram cada largada.</p>
+  <div class="cultura-grid">${CULTURA.map(([img, t, d, c]) => html`<article class="cultura-card" style="--c:${c}"><div class="cc-art"><img src="/static/img/para/${img}.svg" alt="" loading="lazy" width="96" height="96"></div><div class="cc-body"><h3>${t}</h3><p>${d}</p></div></article>`)}</div></section>`;
+}
 function statsSection(s) {
   const items = [[s.events_done, 'Eventos realizados'], [s.organizers, 'Organizadores'], [s.athletes, 'Atletas cadastrados'], [s.registrations, 'Inscrições realizadas']];
   if (!items.some(([n]) => n > 0)) return ''; // plataforma recém-aberta: a seção aparece com o primeiro número
@@ -70,12 +83,13 @@ r.get('/', async (req, res) => {
   const evs = await db.all("SELECT * FROM events WHERE status='published' AND start_utc > ? ORDER BY start_utc LIMIT 12", new Date().toISOString());
   const stats = await platformStats();
   res.page({ title: null, description: 'Encontre corridas e eventos esportivos, inscreva-se e acompanhe seus resultados.', body: html`
-  <section class="hero"><div class="hero-figure" aria-hidden="true">${raw(art('run'))}</div><div class="hero-in"><h1>Sua próxima largada começa aqui</h1><p>Provas de corrida, ciclismo, triathlon e trail com inscrições abertas. Escolha a sua e vá além do seu limite.</p></div></section>
+  <section class="hero"><div class="hero-figure" aria-hidden="true">${raw(art('run'))}</div><div class="hero-in"><h1>Sua próxima largada começa aqui</h1><p>Provas de corrida, ciclismo, triathlon e trail com inscrições abertas — com o calor, as lendas e os sabores do Pará. Escolha a sua e vá além do seu limite.</p></div></section>
   ${searchPanel()}
   <nav class="sport-strip" aria-label="Modalidades">${[['run', 'Corrida', 'Corrida de rua'], ['trail', 'Trail', 'Trail'], ['bike', 'Ciclismo', 'Ciclismo'], ['swim', 'Triathlon', 'Triathlon'], ['medal', 'Resultados', null]].map(([k, l, m]) => html`<a class="sport-chip" href="${m ? `/eventos?modalidade=${encodeURIComponent(m)}` : '/minha-conta/historico'}"><span class="chip-art" aria-hidden="true">${raw(art(k))}</span>${l}</a>`)}</nav>
   <section><div class="section-head"><h2>Próximos eventos</h2><a href="/eventos">Ver todos</a></div>
   <div class="grid grid-events">${evs.length ? await Promise.all(evs.map(eventCard)) : empty('Nenhum evento publicado ainda.')}</div></section>
   ${statsSection(stats)}
+  ${culturaSection()}
   <section class="org-strip"><div><h2>Organiza eventos?</h2><p>Cadastre sua empresa e publique sua prova sozinho, em poucos passos.</p></div><a class="btn btn-lg" href="/organizadores">Quero organizar</a></section>` });
 });
 

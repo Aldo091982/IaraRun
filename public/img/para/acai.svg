@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 240">
+  <!-- Açaizeiro com cacho de açaí (ilustração própria) -->
+  <path d="M78 240c2-60 4-120 2-170h8c2 50 0 110-2 170z" fill="#7a5a3a"/>
+  <g fill="none" stroke="#2e8b4a" stroke-width="7" stroke-linecap="round">
+    <path d="M84 70C60 50 30 48 6 60"/><path d="M84 70c20-24 50-30 74-22"/><path d="M84 70C70 40 50 20 28 12"/>
+    <path d="M84 70c6-30 24-52 48-62"/><path d="M84 70c-28-4-50 10-66 30"/><path d="M84 70c28 0 48 14 62 34"/>
+  </g>
+  <g stroke="#1f6b3a" stroke-width="3" stroke-linecap="round">
+    <path d="M20 56l-4 12M34 52l-2 12M48 54l0 12M62 58l2 12M102 52l4 10M118 46l4 10M134 44l4 10M44 22l-8 8M58 32l-8 8M108 22l8 6M120 14l8 6"/>
+  </g>
+  <g fill="#4a1d4f"><circle cx="72" cy="88" r="6"/><circle cx="84" cy="92" r="6"/><circle cx="96" cy="88" r="6"/><circle cx="66" cy="100" r="6"/><circle cx="78" cy="104" r="6"/><circle cx="90" cy="104" r="6"/><circle cx="102" cy="100" r="6"/><circle cx="72" cy="114" r="6"/><circle cx="84" cy="116" r="6"/><circle cx="96" cy="114" r="6"/><circle cx="84" cy="128" r="5"/></g>
+  <g fill="#8a4a8f" opacity=".7"><circle cx="70" cy="86" r="2"/><circle cx="82" cy="102" r="2"/><circle cx="94" cy="112" r="2"/></g>
+</svg>

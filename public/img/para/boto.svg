@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 160">
+  <!-- Boto-cor-de-rosa saltando (ilustração própria) -->
+  <defs><linearGradient id="b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f7a8c0"/><stop offset="1" stop-color="#e2668f"/></linearGradient></defs>
+  <path d="M18 112c22-58 82-92 140-80 22 4 38 14 48 26l26-6c-6 8-14 14-24 16 2 8 0 16-6 20-34-14-70-12-104 4-28 13-54 26-80 20z" fill="url(#b)"/>
+  <path d="M116 40c6-14 18-24 30-26-4 10-6 18-4 26z" fill="#e2668f"/>
+  <path d="M36 112c-10 6-20 18-24 30 12-4 22-4 30 0-2-10-2-20-6-30z" fill="#e2668f"/>
+  <path d="M92 92c10 8 22 10 34 6" fill="none" stroke="#c94f78" stroke-width="5" stroke-linecap="round"/>
+  <circle cx="186" cy="54" r="4.5" fill="#3a1830"/>
+  <path d="M6 140c14-8 26-8 40 0s26 8 40 0 26-8 40 0" fill="none" stroke="#5aa9c9" stroke-width="6" stroke-linecap="round" opacity=".8"/>
+  <path d="M120 150c12-6 22-6 34 0s22 6 34 0" fill="none" stroke="#5aa9c9" stroke-width="5" stroke-linecap="round" opacity=".6"/>
+</svg>

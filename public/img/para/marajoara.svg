@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 24">
+  <!-- Faixa inspirada no grafismo da cerâmica marajoara (padrão geométrico próprio) -->
+  <rect width="64" height="24" fill="#b5532a"/>
+  <path d="M0 4h64M0 20h64" stroke="#2a1410" stroke-width="2"/>
+  <path d="M4 16V8h12v4h-6v-2" fill="none" stroke="#f4e6cf" stroke-width="2.4" stroke-linejoin="miter"/>
+  <path d="M28 8v8H16v-4h6v2" fill="none" stroke="#f4e6cf" stroke-width="2.4"/>
+  <path d="M36 16V8h12v4h-6v-2" fill="none" stroke="#2a1410" stroke-width="2.4"/>
+  <path d="M60 8v8H48v-4h6v2" fill="none" stroke="#2a1410" stroke-width="2.4"/>
+</svg>

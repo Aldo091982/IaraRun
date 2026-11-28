@@ -518,3 +518,58 @@ details.integration > form:last-child, details.integration > .test-form:last-chi
 .kit-suggest { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr)); gap: 2px 16px; margin: 8px 0; }
 .kit-suggest legend { grid-column: 1 / -1; font-weight: 600; }
 .kit-suggest .field { margin: 0; }
+
+/* ===== Identidade paraense: tucupi, açaí, marajoara e mangueiras (ilustrações próprias em /static/img/para) ===== */
+:root, :root[data-theme="dark"] { --accent:#f2b705; --acai:#2a0f33; --acai-2:#4a1d4f; --terracota:#b5532a; --mangueira:#1f6b3a; --boto:#f08aa8; --focus:0 0 0 3px #f2b705; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="x"]) { --accent:#f2b705; } }
+.topbar { position:sticky; }
+.topbar::after { content:""; position:absolute; left:0; right:0; bottom:-8px; height:8px; background:url("../img/para/marajoara.svg") left center/32px 12px repeat-x; pointer-events:none; }
+.brand-mark { color:var(--accent); }
+.hero { background:
+    linear-gradient(100deg, rgba(20,8,26,.9) 0%, rgba(20,8,26,.72) 38%, rgba(20,8,26,.1) 70%),
+    url("../img/para/hero.svg") center bottom/cover no-repeat, var(--acai); }
+.hero::before { display:none; }
+.hero::after { display:block; content:""; position:absolute; left:0; right:0; bottom:0; top:auto; width:auto; height:16px; transform:none; opacity:1; background:url("../img/para/marajoara.svg") left center/42px 16px repeat-x; }
+.hero p { color:#f4e6cf; }
+.hero h1::after { background:linear-gradient(90deg, var(--accent) 0 60%, var(--terracota) 60%); }
+.hero-figure { color:#14101c; }
+.hero-figure svg { filter:drop-shadow(0 0 18px rgba(242,183,5,.35)); }
+.hero-tag { color:var(--accent); }
+@media (max-width:760px) { .hero { background:
+    linear-gradient(180deg, rgba(20,8,26,.85) 0%, rgba(20,8,26,.55) 60%, rgba(20,8,26,.2)),
+    url("../img/para/hero.svg") 70% bottom/cover no-repeat, var(--acai); } }
+.section-head h2::before { background:linear-gradient(180deg, var(--accent) 0 50%, var(--terracota) 50%); }
+.chip-art { background:var(--accent); }
+.event-cover { background:linear-gradient(120deg, var(--acai) 35%, var(--acai-2)) center/cover; }
+.event-cover::after { background:var(--accent); box-shadow:-14px 0 0 var(--terracota); }
+.footer { background:var(--acai); color:#d9c8dc; border-top:0; position:relative; padding-top:40px; }
+.footer::before { content:""; position:absolute; left:0; right:0; top:0; height:16px; background:url("../img/para/marajoara.svg") left center/42px 16px repeat-x; }
+.footer a { color:#ffe27a; }
+.org-strip { border-left-color:var(--terracota); background-image:url("../img/para/acai.svg"); background-repeat:no-repeat; background-position:right 18px bottom -30px; background-size:auto 150px; }
+@media (max-width:760px) { .org-strip { background-image:none; } }
+.card.narrow { border-top:0; }
+.card.narrow::before { content:""; display:block; height:14px; margin:0 -28px 18px; background:url("../img/para/marajoara.svg") left center/38px 14px repeat-x; }
+
+/* Ilustrações de fundo, discretas, nas laterais do conteúdo */
+main { position:relative; isolation:isolate; }
+main::before { content:""; position:absolute; inset:0; z-index:-1; pointer-events:none; opacity:.2;
+  background:
+    url("../img/para/mangueira.svg") left -70px top 640px/240px auto no-repeat,
+    url("../img/para/boto.svg") right -40px top 760px/230px auto no-repeat,
+    url("../img/para/tacaca.svg") left -30px top 1300px/180px auto no-repeat,
+    url("../img/para/acai.svg") right -20px top 1500px/150px auto no-repeat,
+    url("../img/para/iara.svg") left -40px bottom 120px/200px auto no-repeat,
+    url("../img/para/mangueira.svg") right -60px bottom 60px/220px auto no-repeat; }
+@media (max-width:760px) { main::before { opacity:.1; } }
+@media print { main::before, .topbar::after, .footer::before { display:none; } }
+
+/* Seção "Cultura que corre com a gente" */
+.cultura { margin:48px 0 8px; }
+.cultura-intro { color:var(--muted); max-width:62ch; margin-top:-.2em; }
+.cultura-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap:14px; margin-top:16px; }
+.cultura-card { background:var(--surface); border-radius:6px; box-shadow:var(--shadow); overflow:hidden; display:flex; flex-direction:column; border-bottom:4px solid var(--c, var(--accent)); }
+.cultura-card .cc-art { height:120px; display:grid; place-items:center; background:linear-gradient(160deg, var(--acai) 0%, var(--acai-2) 100%); }
+.cultura-card .cc-art img { height:96px; width:auto; }
+.cultura-card div.cc-body { padding:12px 14px 16px; }
+.cultura-card h3 { margin:0 0 .3em; font-style:italic; font-weight:800; text-transform:uppercase; font-size:1rem; }
+.cultura-card p { margin:0; color:var(--muted); font-size:.92rem; }

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 180">
+  <!-- Cuia de tacacá: tucupi, goma, jambu e camarão (ilustração própria) -->
+  <path d="M70 46c-6-12 6-18 0-30M100 40c-6-12 6-18 0-30M130 46c-6-12 6-18 0-30" fill="none" stroke="#b9a58a" stroke-width="5" stroke-linecap="round" opacity=".7"/>
+  <ellipse cx="100" cy="78" rx="84" ry="20" fill="#f2b705"/>
+  <ellipse cx="100" cy="80" rx="62" ry="12" fill="#e9a400"/>
+  <ellipse cx="86" cy="76" rx="16" ry="5" fill="#f6e7b8" opacity=".85"/>
+  <path d="M112 70c10-8 22-8 28 2-10 0-18 2-28-2zM58 82c6-10 18-12 26-4-10 2-18 4-26 4zM120 86c10-2 18 0 24 6-10 0-18 0-24-6z" fill="#2f7d32"/>
+  <path d="M74 66c8-8 20-6 22 2-4 6-12 6-16 2" fill="none" stroke="#e8673a" stroke-width="6" stroke-linecap="round"/>
+  <path d="M16 78c0 48 38 84 84 84s84-36 84-84c-20 14-52 20-84 20s-64-6-84-20z" fill="#3b2316"/>
+  <path d="M34 106h132M44 124h112M62 142h76" stroke="#c96f3b" stroke-width="5" stroke-dasharray="10 8" fill="none"/>
+  <path d="M40 112l10-8 10 8 10-8 10 8 10-8 10 8 10-8 10 8 10-8 10 8 10-8 10 8" stroke="#e8cfa4" stroke-width="3" fill="none"/>
+</svg>
