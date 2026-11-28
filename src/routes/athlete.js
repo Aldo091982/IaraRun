@@ -20,11 +20,11 @@ const NOTIFY = { payments: 'Pagamentos (aprovado/pendente)', kit: 'Retirada de k
 
 async function myRegs(userId) {
   return await db.all(`SELECT g.*, e.name event_name, e.slug, e.start_utc, e.timezone, e.status event_status, e.change_deadline_utc, e.allow_modality_change, e.allow_shirt_change, e.allow_transfer, e.change_fee_cents, e.review_days,
-    m.name modality, m.distance_km, c.name category, k.name kit, o.code, o.status order_status, (SELECT picked_at FROM kit_pickups WHERE registration_id=g.id) picked
+    m.name modality, m.distance_km, c.name category, k.name kit, o.code, o.status order_status, (SELECT picked_at FROM kit_pickups WHERE registration_id=g.id) picked, (SELECT a.status FROM kit_acks a WHERE a.registration_id=g.id) ack_status
     FROM registrations g JOIN events e ON e.id=g.event_id JOIN modalities m ON m.id=g.modality_id LEFT JOIN categories c ON c.id=g.category_id LEFT JOIN kits k ON k.id=g.kit_id JOIN orders o ON o.id=g.order_id
-    WHERE (g.buyer_user_id=? OR g.user_id=?) AND g.status IN ('confirmed','reserved','cancelled','refunded') ORDER BY e.start_utc DESC`, userId, userId);
+    WHERE (g.user_id=? OR (g.buyer_user_id=? AND g.transferred_at IS NULL)) AND g.status IN ('confirmed','reserved','cancelled','refunded') ORDER BY e.start_utc DESC`, userId, userId); // transferida: só o novo titular
 }
-const accountNav = (active) => html`<nav class="subnav" aria-label="Minha conta">${[['/minha-conta', 'Inscrições'], ['/minha-conta/historico', 'Histórico e resultados'], ['/minha-conta/favoritos', 'Favoritos e agenda'], ['/minha-conta/perfil', 'Perfil'], ['/minha-conta/preferencias', 'Privacidade e comunicação']].map(([h, l]) => html`<a href="${h}" ${active === h ? raw('aria-current="page"') : ''}>${l}</a>`)}</nav>`;
+const accountNav = (active) => html`<nav class="subnav" aria-label="Minha conta">${[['/minha-conta', 'Inscrições'], ['/minha-conta/ingressos', 'Meus ingressos'], ['/minha-conta/historico', 'Histórico e resultados'], ['/minha-conta/favoritos', 'Favoritos e agenda'], ['/minha-conta/perfil', 'Perfil'], ['/minha-conta/preferencias', 'Privacidade e comunicação']].map(([h, l]) => html`<a href="${h}" ${active === h ? raw('aria-current="page"') : ''}>${l}</a>`)}</nav>`;
 
 r.get('/', async (req, res) => {
   const regs = await myRegs(req.user.id);
@@ -34,6 +34,8 @@ r.get('/', async (req, res) => {
   const draft = await db.one('SELECT * FROM onboarding_drafts WHERE user_id=?', req.user.id);
   const draftOpen = draft && (!draft.org_id || await db.one("SELECT 1 FROM organizations WHERE id=? AND status='onboarding'", draft.org_id));
   const qrs = {};
+  const ackRoles = {}; // aceite do kit pendente: quem pode responder (o próprio atleta; quem inscreveu só se o atleta não tem conta)
+  for (const g of upcoming.filter((x) => x.ack_status === 'pending')) ackRoles[g.id] = await require('../lib/kitPickup').ackRole(req.user, g);
   for (const g of upcoming.filter((x) => x.status === 'confirmed')) qrs[g.id] = await QRCode.toString(`${config.baseUrl}/k/${g.qr_token}`, { type: 'svg', margin: 1, width: 160 });
   res.page({ title: 'Minha conta', wide: true, body: html`<h1>Olá, ${req.user.name.split(' ')[0]}!</h1>${accountNav('/minha-conta')}
   ${req.user.email_verified_at ? '' : html`<div class="alert alert-warn">Confirme seu e-mail para receber avisos importantes. <form method="post" action="/reenviar-confirmacao" class="inline">${csrf(req)}<button class="linklike">Reenviar link</button></form></div>`}
@@ -42,8 +44,12 @@ r.get('/', async (req, res) => {
     <h3><a href="/e/${g.slug}">${g.event_name}</a></h3><p>${fmtDate(g.start_utc, g.timezone)} · ${g.modality}${g.category ? ` · ${g.category}` : ''}</p>
     <p>${g.name} ${g.bib ? html`· <strong>nº ${g.bib}</strong>` : ''}</p>
     <p>${g.status === 'confirmed' ? badge('Confirmada', 'ok') : g.status === 'reserved' ? html`${badge('Aguardando pagamento', 'warn')} <a href="/pedido/${g.code}">Pagar</a>` : badge(g.status === 'refunded' ? 'Reembolsada' : 'Cancelada', 'muted')} ${g.picked ? badge('Kit retirado', 'ok') : ''}</p>
-    ${g.status === 'confirmed' && !g.picked ? html`<details><summary>QR Code para retirada do kit</summary><div class="qr" role="img" aria-label="QR Code de retirada">${raw(qrs[g.id])}</div><p class="muted">O código não contém seus dados pessoais.</p></details>` : ''}
-    <p><a href="/pedido/${g.code}">Comprovante</a>${g.status === 'confirmed' ? html` · <a href="/minha-conta/inscricao/${g.id}/servicos">Serviços e alterações</a>` : ''}</p></article>`)}</div>` : empty('Você ainda não tem inscrições futuras.', html`<a class="btn" href="/eventos">Encontrar eventos</a>`)}</section>
+    ${g.donation_item ? html`<p class="donation-tag"><span aria-hidden="true">🥫</span> Doação na retirada do kit: ${g.donation_item}</p>` : ''}
+    ${g.ack_status !== 'pending' ? '' : ackRoles[g.id] ? html`<div class="alert alert-warn" role="note"><strong>${ackRoles[g.id] === 'buyer' ? `Confirme o recebimento do kit de ${g.name}.` : 'Confirme o recebimento do seu kit.'}</strong> <a href="/minha-conta/ingressos/${g.id}/retirada">Confirmar ou avisar um problema</a></div>`
+      : html`<p class="muted">Aguardando ${g.name} confirmar o recebimento do kit.</p>`}
+    ${g.status === 'confirmed' ? html`<p><a class="btn btn-block" href="/minha-conta/ingressos/${g.id}">Ver ingresso</a></p>` : ''}
+    ${g.status === 'confirmed' && !g.picked ? html`<details><summary>QR Code para retirada do kit</summary><div class="qr" role="img" aria-label="QR Code de retirada">${raw(qrs[g.id])}</div><p class="muted">O código não contém seus dados pessoais. No ingresso, o QR Code aparece maior e fica salvo para usar sem internet.</p></details>` : ''}
+    <p><a href="/pedido/${g.code}">Comprovante do pedido</a>${g.picked ? html` · <a href="/minha-conta/ingressos/${g.id}/retirada">Comprovante da retirada do kit</a>` : ''}${g.status === 'confirmed' ? html` · <a href="/minha-conta/inscricao/${g.id}/servicos">Serviços e alterações</a>` : ''}</p></article>`)}</div>` : empty('Você ainda não tem inscrições futuras.', html`<a class="btn" href="/eventos">Encontrar eventos</a>`)}</section>
   <section class="card"><h2>Pagamentos e pedidos</h2>${table(['Pedido', 'Evento', 'Total', 'Situação', 'Data'], orders.map((o) => [html`<a href="/pedido/${o.code}">${o.code}</a>`, o.name, brl(o.total_cents), badge(...(ORDER_STATUS[o.status] || [o.status, 'muted'])), fmtDateTime(o.created_at)]), { emptyMsg: 'Nenhum pedido.' })}</section>
   <section class="card"><h2>Minhas solicitações</h2>${table(['Evento', 'Tipo', 'Situação', 'Resposta'], requests.map((q) => [q.event_name, q.type, q.status === 'open' ? badge('Em análise', 'warn') : badge(q.status === 'approved' ? 'Aprovada' : 'Recusada', q.status === 'approved' ? 'ok' : 'muted'), q.response || '—']), { emptyMsg: 'Nenhuma solicitação.' })}</section>` });
 });
@@ -95,13 +101,17 @@ r.post('/inscricao/:id/servicos/modalidade', async (req, res) => {
   if (!m) throw new UserError('Modalidade inválida.');
   const lot = await currentLot(g.event_id, m.id);
   if (!lot || (m.capacity != null && await counts.modality(m.id) >= m.capacity)) throw new UserError('Sem vagas na modalidade escolhida.', 409);
-  const total = Math.max(0, lot.price_cents - g.price_cents) + g.change_fee_cents;
-  if (total > 0) return res.redirect(303, `/pedido/${await changeOrder(req, g, total, { modality_id: m.id, lot_id: lot.id })}`);
+  // Compara lote com lote: o valor do kit (adicional) e as taxas não entram na diferença (lib/orders.js lotPaid)
+  const { lotPaid } = require('../lib/orders');
+  const paid = await lotPaid(g);
+  const total = Math.max(0, lot.price_cents - paid) + g.change_fee_cents;
+  if (total > 0) return res.redirect(303, `/pedido/${await changeOrder(req, g, total, { modality_id: m.id, lot_id: lot.id, lot_price_cents: lot.price_cents })}`);
   await db.tx(async () => {
     if (m.capacity != null && await counts.modality(m.id) >= m.capacity) throw new UserError('Sem vagas.', 409);
-    const { assignCategory } = require('../lib/orders');
+    const { assignCategory, syncDonation } = require('../lib/orders');
     const cat = await assignCategory(g.event_id, m.id, g.gender, g.birth_date, g.start_utc);
-    await db.run('UPDATE registrations SET modality_id=?, lot_id=?, category_id=? WHERE id=?', m.id, lot.id, cat?.id ?? null, g.id);
+    await db.run('UPDATE registrations SET modality_id=?, lot_id=?, category_id=?, lot_price_cents=? WHERE id=?', m.id, lot.id, cat?.id ?? null, Math.max(paid, lot.price_cents), g.id); // sem pagamento: o crédito do lote continua
+    await syncDonation(g.id, lot.id); // item de doação do novo lote (ou nenhum)
   });
   await audit(req, 'registration.changed', { entity: 'registration', entityId: g.id, detail: { modality_id: m.id } });
   res.flash('success', 'Modalidade alterada.');
@@ -123,7 +133,7 @@ r.post('/inscricao/:id/servicos/transferir', async (req, res) => {
   if (!g.allow_transfer) throw new UserError('Transferência não permitida neste evento.');
   const b = req.body;
   if (!b.name || !isCpf(b.cpf) || !b.birth_date || !isEmail(b.email)) throw new UserError('Preencha nome, CPF válido, nascimento e e-mail do novo titular.');
-  await openRequest(req, g, 'transfer', { name: b.name.trim(), cpf: digits(b.cpf), birth_date: b.birth_date, gender: b.gender === 'M' ? 'M' : 'F', email: b.email.trim() });
+  await openRequest(req, g, 'transfer', { name: b.name.trim(), cpf: digits(b.cpf), birth_date: b.birth_date, gender: b.gender === 'M' ? 'M' : 'F', email: b.email.trim().toLowerCase() });
   res.flash('success', 'Solicitação de transferência enviada ao organizador.');
   res.redirect(303, '/minha-conta');
 });
@@ -331,3 +341,4 @@ r.post('/preferencias', async (req, res) => {
 });
 module.exports = r;
 module.exports.history = history;
+module.exports.accountNav = accountNav; // usado por routes/tickets.js (Meus ingressos)

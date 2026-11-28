@@ -15,27 +15,12 @@ const BOT = /bot|crawl|spider|slurp|preview|facebookexternalhit|whatsapp|telegra
 const SKIP = /^\/(static|media|webhooks|api|admin|dev|sw\.js|manifest\.webmanifest|favicon|robots\.txt|sitemap|l\/)/;
 const RETENTION_DAYS = 400;
 
-let ready = null;
-function ensureTable() {
-  if (!ready) {
-    ready = (async () => {
-      await db.run(`CREATE TABLE IF NOT EXISTS page_views (
-        id BIGSERIAL PRIMARY KEY,
-        day DATE NOT NULL,
-        ts TIMESTAMPTZ NOT NULL DEFAULT now(),
-        path TEXT NOT NULL,
-        area TEXT NOT NULL,
-        event_slug TEXT,
-        visitor TEXT NOT NULL,
-        ref_host TEXT,
-        device TEXT NOT NULL
-      )`);
-      await db.run('CREATE INDEX IF NOT EXISTS page_views_day ON page_views(day)');
-      await db.run('CREATE INDEX IF NOT EXISTS page_views_day_visitor ON page_views(day, visitor)');
-    })().catch((e) => { ready = null; throw e; });
-  }
-  return ready;
-}
+/**
+ * A tabela page_views vem da migração 018 (src/db.js), aplicada ao abrir o banco. Antes ela era criada aqui, na
+ * hora; a migração usa os mesmos comandos com "IF NOT EXISTS", então a produção (que já tinha a tabela) migra sem
+ * erro. Isto só garante que o banco foi aberto (e migrado) antes de usar a tabela.
+ */
+const ensureTable = () => db.open();
 
 const secret = () => String(process.env.SETTINGS_ENCRYPTION_KEY || process.env.SESSION_SECRET || 'iararun-analytics');
 const today = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' }); // AAAA-MM-DD no horário de Brasília
@@ -62,11 +47,33 @@ function refHost(req) {
   } catch { return null; }
 }
 
+/**
+ * Endereço que fica gravado: números e códigos viram marcadores, para a visita não ficar ligada a uma inscrição, um
+ * ingresso, um pedido ou um evento do painel (ex.: /minha-conta/ingressos/123 → /minha-conta/ingressos/:id,
+ * /k/<código do QR> → /k/:codigo, /pedido/P1A2B3 → /pedido/:codigo). Páginas públicas de evento (/e/<nome>) ficam iguais.
+ */
+const TOKENISH = /^(?=.*\d)(?=.*[A-Za-z])[A-Za-z0-9_-]{16,}$/;
+function cleanPath(p) {
+  const parts = String(p || '/').slice(0, 200).split('/');
+  if ((parts[1] === 'k' || parts[1] === 'pedido') && parts.length > 2) parts[2] = ':codigo'; // QR Code do ingresso e código do pedido
+  const priv = ['minha-conta', 'organizador', 'contexto'].includes(parts[1]); // áreas da conta: qualquer código também
+  return parts.map((s, i) => (/^\d+$/.test(s) ? ':id' : priv && i > 1 && TOKENISH.test(s) ? ':codigo' : s)).join('/');
+}
+/**
+ * Só conta navegações de verdade: pedidos feitos por scripts ou pelo app instalado em segundo plano (ex.: o service
+ * worker guardando os ingressos para uso sem internet) não são visitas.
+ */
+function isNavigation(req) {
+  if (req.get('x-ticket-prefetch')) return false;
+  const mode = req.get('sec-fetch-mode');
+  return !mode || mode === 'navigate';
+}
+
 let lastPrune = '';
 async function record(req) {
   const day = today();
   const ua = String(req.get('user-agent') || '');
-  const path = req.path.length > 200 ? req.path.slice(0, 200) : req.path;
+  const path = cleanPath(req.path);
   const slug = (/^\/e\/([^/]+)/.exec(path) || [])[1] || null;
   await ensureTable();
   await db.run('INSERT INTO page_views(day,path,area,event_slug,visitor,ref_host,device) VALUES(?,?,?,?,?,?,?)',
@@ -78,7 +85,7 @@ async function record(req) {
 function middleware(req, res, next) {
   if (req.method !== 'GET' || SKIP.test(req.path) || config.isTest) return next();
   const ua = String(req.get('user-agent') || '');
-  if (!ua || BOT.test(ua)) return next();
+  if (!ua || BOT.test(ua) || !isNavigation(req)) return next();
   res.on('finish', () => {
     if (res.statusCode !== 200 || !/text\/html/.test(String(res.get('content-type') || ''))) return;
     db.detached(() => { record(req).catch((e) => console.error('[visitas]', e.message)); });
@@ -106,4 +113,4 @@ async function summary(days) {
   return { days: d, total: tot, today: today_, byDay, pages, events, refs, devices, areas };
 }
 
-module.exports = { middleware, summary, visitorCode, ensureTable, BOT };
+module.exports = { middleware, summary, visitorCode, ensureTable, cleanPath, isNavigation, BOT };

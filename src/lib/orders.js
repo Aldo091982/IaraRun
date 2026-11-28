@@ -5,6 +5,7 @@ const { isCpf, digits, isEmail } = require('./docs');
 const { UserError, randomToken, code, nowIso, addMinutes, ageAt, json } = require('./util');
 const { sendMail, audit } = require('./core');
 const { kitBlockingItem } = require('./kitStock');
+const { isDonation } = require('./lots');
 
 async function assignCategory(eventId, modalityId, gender, birth, eventStartUtc) {
   const age = ageAt(birth, eventStartUtc);
@@ -16,10 +17,12 @@ async function questionsFor(eventId, modalityId) {
   return await db.all('SELECT * FROM questions WHERE event_id=? AND active=1 AND (modality_id IS NULL OR modality_id=?) ORDER BY sort, id', eventId, modalityId);
 }
 
+const NAME_MAX = 120; // nome do participante (vai para ingresso, e-mails e etiquetas)
 function validateParticipant(ev, p, idx) {
   const label = `Participante ${idx + 1}`;
   const errs = [];
-  if (!p.name || p.name.trim().length < 3) errs.push(`${label}: informe o nome completo.`);
+  if (!p.name || String(p.name).trim().length < 3) errs.push(`${label}: informe o nome completo.`);
+  else if (String(p.name).trim().length > NAME_MAX) errs.push(`${label}: o nome deve ter até ${NAME_MAX} caracteres.`);
   if (!isCpf(p.cpf)) errs.push(`${label}: CPF inválido.`);
   if (!p.birth_date || !/^\d{4}-\d{2}-\d{2}$/.test(p.birth_date)) errs.push(`${label}: informe a data de nascimento.`);
   if (!['M', 'F'].includes(p.gender)) errs.push(`${label}: informe o sexo para classificação por categoria.`);
@@ -37,7 +40,7 @@ function validateParticipant(ev, p, idx) {
  * Cria pedido com reserva temporária de vagas e estoque.
  * Executa em transação serializada: impede venda acima da capacidade sob concorrência.
  */
-async function createOrder({ user, eventId, participants, extras = [], couponCode, acceptRegulation, req }) {
+async function createOrder({ user, eventId, participants, extras = [], couponCode, acceptRegulation, donationAck = false, req }) {
   return await db.tx(async () => {
     await expireStale();
     const ev = await db.one('SELECT * FROM events WHERE id=?', eventId);
@@ -65,6 +68,8 @@ async function createOrder({ user, eventId, participants, extras = [], couponCod
       if (mod.capacity != null && await counts.modality(mod.id) >= mod.capacity) throw new UserError(`Vagas esgotadas para ${mod.name}.`, 409);
       const lot = await currentLot(ev.id, mod.id, now);
       if (!lot) throw new UserError(`Não há lote disponível para ${mod.name}.`, 409);
+      const donation = isDonation(lot) ? lot.donation_item : null; // cópia: editar o lote depois não muda a inscrição
+      if (donation && !donationAck) throw new UserError(`${label}: a inscrição em ${mod.name} é por doação (${donation}). Marque "Vou levar a doação na retirada do kit" para continuar.`);
       if (!ev.allow_duplicate) {
         const dup = await db.one("SELECT 1 FROM registrations WHERE event_id=? AND cpf=? AND status IN ('reserved','confirmed')", ev.id, digits(p.cpf));
         if (dup) throw new UserError(`${label}: já existe inscrição ativa ou reservada para este CPF neste evento.`, 409);
@@ -94,13 +99,15 @@ async function createOrder({ user, eventId, participants, extras = [], couponCod
         if (!empty) answers[q.id] = { label: q.label, version: q.version, value: String(v).slice(0, 500) };
       }
       const cat = await assignCategory(ev.id, mod.id, p.gender, p.birth_date, ev.start_utc);
-      const price = lot.price_cents + (kit?.extra_price_cents || 0);
+      const price = (donation ? 0 : lot.price_cents) + (kit?.extra_price_cents || 0);
       regSubtotal += price;
-      await db.run(`INSERT INTO registrations(order_id,event_id,modality_id,lot_id,category_id,kit_id,kit_size,user_id,buyer_user_id,name,email,cpf,birth_date,gender,guardian_name,guardian_cpf,team_name,price_cents,status,qr_token,regulation_version,regulation_accepted_at,answers)
-        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'reserved',?,?,?,?)`,
-        orderId, ev.id, mod.id, lot.id, cat?.id ?? null, kit?.id ?? null, kit?.has_shirt ? p.kit_size : null, p.self ? user.id : (p.user_id ?? null), user.id,
-        p.name.trim(), (p.email || (p.self ? user.email : '')).trim() || null, digits(p.cpf), p.birth_date, p.gender, p.guardian_name || null, p.guardian_cpf ? digits(p.guardian_cpf) : null,
-        p.team_name?.trim() || null, price, randomToken(18), ev.regulation_version, now, JSON.stringify(answers));
+      // user_id: só o participante 1 (a própria conta). Os demais participantes nunca vêm ligados a uma conta pelo
+      // formulário (o acesso deles é pelo e-mail confirmado); o e-mail é gravado em minúsculas
+      await db.run(`INSERT INTO registrations(order_id,event_id,modality_id,lot_id,category_id,kit_id,kit_size,user_id,buyer_user_id,name,email,cpf,birth_date,gender,guardian_name,guardian_cpf,team_name,price_cents,lot_price_cents,status,qr_token,regulation_version,regulation_accepted_at,answers,donation_item)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'reserved',?,?,?,?,?)`,
+        orderId, ev.id, mod.id, lot.id, cat?.id ?? null, kit?.id ?? null, kit?.has_shirt ? p.kit_size : null, p.self ? user.id : null, user.id,
+        String(p.name).trim(), String(p.email || (p.self ? user.email : '')).trim().toLowerCase() || null, digits(p.cpf), p.birth_date, p.gender, p.guardian_name || null, p.guardian_cpf ? digits(p.guardian_cpf) : null,
+        p.team_name?.trim() || null, price, donation ? 0 : lot.price_cents, randomToken(18), ev.regulation_version, now, JSON.stringify(answers), donation);
     }
 
     let extrasSubtotal = 0;
@@ -188,11 +195,31 @@ async function confirmOrder(orderId, { free = false } = {}) {
     for (const g of await db.all('SELECT * FROM registrations WHERE order_id=? AND bib IS NULL', o.id)) await assignBib(g);
     const u = await db.one('SELECT * FROM users WHERE id=?', o.user_id);
     const ev = await db.one('SELECT name FROM events WHERE id=?', o.event_id);
-    await sendMail(u.email, `Inscrição confirmada — ${ev.name}`, `Olá, ${u.name}! Seu pedido ${o.code} foi confirmado${free ? ' (evento gratuito)' : ' após validação do pagamento'}. Acesse Minhas inscrições para ver o comprovante e o QR Code de retirada do kit.`);
-    await require('./delivery').queueUserMessage(u.id, `${ev.name}: inscrição confirmada (pedido ${o.code}). Comprovante e QR Code do kit em ${require('../config').baseUrl}/minha-conta`);
+    const donated = await db.all("SELECT name, donation_item FROM registrations WHERE order_id=? AND status='confirmed' AND donation_item IS NOT NULL ORDER BY id", o.id);
+    const baseUrl = require('../config').baseUrl;
+    const how = free ? (donated.length ? ' (inscrição por doação de alimento)' : ' (evento gratuito)') : ' após validação do pagamento';
+    const donationText = donated.length ? `\n\nInscrição por doação: leve no dia da retirada do kit ${donated.map((g) => `${g.donation_item} (${g.name})`).join('; ')}.` : '';
+    await sendMail(u.email, `Inscrição confirmada — ${ev.name}`, `Olá, ${u.name}! Seu pedido ${o.code} foi confirmado${how}.${donationText}\n\nSeus ingressos, com o QR Code de retirada do kit, ficam em Meus ingressos: ${baseUrl}/minha-conta/ingressos\nO comprovante do pedido fica em Minhas inscrições.`);
+    await require('./delivery').queueUserMessage(u.id, `${ev.name}: inscrição confirmada (pedido ${o.code}).${donated.length ? ` Leve a doação (${donated[0].donation_item}) na retirada do kit.` : ''} Ingresso com QR Code do kit em ${baseUrl}/minha-conta/ingressos`);
     await audit(null, 'order.confirmed', { entity: 'order', entityId: o.id, userId: o.user_id, detail: { free, late: !!late } });
     return { ok: true };
   });
+}
+
+/**
+ * Valor do lote já pago pela inscrição (sem o adicional do kit e sem taxas): a troca de modalidade cobra só a diferença
+ * entre lotes. Inscrições anteriores à coluna: o preço menos o adicional do kit.
+ */
+async function lotPaid(g) {
+  if (g.lot_price_cents != null) return Number(g.lot_price_cents);
+  const kit = g.kit_id ? await db.one('SELECT extra_price_cents FROM kits WHERE id=?', g.kit_id) : null;
+  return Math.max(0, Number(g.price_cents || 0) - Number(kit?.extra_price_cents || 0));
+}
+
+/** Troca de modalidade: a inscrição passa a ter o item de doação do novo lote (ou nenhum, se o novo lote não for por doação). */
+async function syncDonation(regId, lotId) {
+  const l = await db.one('SELECT * FROM lots WHERE id=?', lotId);
+  await db.run('UPDATE registrations SET donation_item=? WHERE id=?', isDonation(l) ? l.donation_item : null, regId);
 }
 
 /** Alteração paga (menu de serviços): só efetiva após confirmação; a inscrição original é preservada até lá. */
@@ -211,6 +238,11 @@ async function applyChange(o) {
     if (m.capacity != null && await counts.modality(m.id) >= m.capacity) return await fail(`Sem vagas em ${m.name} no momento da confirmação.`);
     const cat = await assignCategory(g.event_id, m.id, g.gender, g.birth_date, (await db.one('SELECT start_utc FROM events WHERE id=?', g.event_id)).start_utc);
     await db.run('UPDATE registrations SET modality_id=?, lot_id=COALESCE(?,lot_id), category_id=? WHERE id=?', m.id, ch.lot_id ?? null, cat?.id ?? null, g.id);
+    if (ch.lot_price_cents != null) { // diferença do lote paga agora: entra no valor da inscrição (reembolso, relatórios)
+      const paid = await lotPaid(g); const now2 = Math.max(paid, Number(ch.lot_price_cents));
+      await db.run('UPDATE registrations SET lot_price_cents=?, price_cents=price_cents+? WHERE id=?', now2, now2 - paid, g.id);
+    }
+    if (ch.lot_id) await syncDonation(g.id, ch.lot_id);
   }
   if (ch.kit_size) {
     const s = await db.one('SELECT stock FROM kit_sizes WHERE kit_id=? AND size=?', g.kit_id, ch.kit_size);
@@ -234,4 +266,4 @@ async function cancelRegistration(regId, reason = 'cancelled') {
   });
 }
 
-module.exports = { createOrder, confirmOrder, cancelRegistration, assignCategory, questionsFor, validateParticipant };
+module.exports = { createOrder, confirmOrder, cancelRegistration, assignCategory, questionsFor, validateParticipant, syncDonation, lotPaid, NAME_MAX };

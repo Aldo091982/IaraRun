@@ -11,18 +11,28 @@ const { page, csrf, badge, field, empty, carousel, APP_NAME, ASSET_V } = require
 const share = require('../lib/share');
 const { requireUser } = require('../lib/guards');
 const { art, sportKey } = require('../views/sportArt');
+const lotsLib = require('../lib/lots');
+const maps = require('../lib/maps');
 const chatWidget = (req, ev) => require('../views/aiChat').widget(req, ev); // atendente virtual (carregado sob demanda)
 
 const r = express.Router();
 const statusBadge = async (ev) => { const s = PUBLIC_STATUS[await publicStatus(ev)]; return badge(s.label, s.tone); };
 
 const CTA = { open: ['Inscreva-se', 'go'], soon: ['Em breve', 'off'], soldout: ['Inscrições esgotadas', 'off'], closed: ['Inscrições encerradas', 'off'], completed: ['Ver resultados', 'alt'], cancelled: ['Evento cancelado', 'off'], draft: ['Rascunho', 'off'] };
+/** Inscrições abertas com o lote vigente de alguma modalidade por doação de alimento. */
+async function hasDonationLot(ev) {
+  const mods = await db.all('SELECT id FROM modalities WHERE event_id=?', ev.id);
+  return await someAsync(mods, async (m) => lotsLib.isDonation(await currentLot(ev.id, m.id)));
+}
+const DONATION_BADGE = 'Inscrição por doação de alimento';
 async function eventCard(ev) {
   const st = await publicStatus(ev); const [label, tone] = CTA[st] || ['Ver evento', 'go'];
   const href = st === 'completed' ? `/e/${ev.slug}/resultados` : `/e/${ev.slug}`;
+  const donation = st === 'open' && await hasDonationLot(ev);
   return html`<article class="event-card">
     <a href="/e/${ev.slug}" class="event-cover" style="${ev.cover_path ? `background-image:url('/media/${ev.cover_path}')` : ''}" aria-hidden="true" tabindex="-1">${ev.cover_path ? '' : html`<span class="cover-art">${raw(art(sportKey(ev.sport)))}</span><span class="cover-sport">${ev.sport || 'Corrida'}</span>`}</a>
     <div class="event-body">
+      ${donation ? html`<p class="donation-tag"><span aria-hidden="true">🥫</span> ${DONATION_BADGE}</p>` : ''}
       <h3><a href="/e/${ev.slug}">${ev.name}</a>${ev.is_demo ? html` ${badge('Demo', 'info')}` : ''}</h3>
       <p class="event-when">${fmtDate(ev.start_utc, ev.timezone)} - ${fmtTime(ev.start_utc, ev.timezone)}</p>
       <p class="event-where">${ev.city} - ${ev.state}</p>
@@ -130,6 +140,36 @@ r.get('/eventos', async (req, res) => {
   <div class="grid">${evs.length ? await Promise.all(evs.map(eventCard)) : empty('Nenhum evento corresponde aos filtros. Tente ampliar a busca.')}</div>` });
 });
 
+/* ---------- Mapas (src/lib/maps.js, public/js/mapa.js) ----------
+ * Nada de terceiros carrega com a página: o Leaflet (do próprio site) e os blocos do OpenStreetMap só vêm quando a
+ * pessoa toca em "Mostrar mapa" ou "Ver percurso". Sem JavaScript, os botões do mapa ficam escondidos e os links
+ * "Como chegar", "Baixar GPX" e o link do percurso continuam funcionando. */
+function mapFacade({ kind, title, button, lat, lng, src }) {
+  return html`<div class="map-facade" data-map="${kind}" ${lat != null ? raw(`data-lat="${maps.fmtCoord(lat)}" data-lng="${maps.fmtCoord(lng)}"`) : ''} ${src ? html`data-route-src="${src}"` : ''} data-map-title="${title}" data-leaflet="/static/vendor/leaflet/leaflet.js?v=${ASSET_V}" data-leaflet-css="/static/vendor/leaflet/leaflet.css?v=${ASSET_V}">
+    <button type="button" class="btn btn-sm map-show" data-map-show hidden aria-expanded="false">${button}</button>
+    <div class="map-canvas" data-map-canvas hidden role="region" aria-label="${title}"></div>
+    <p class="hint map-note" data-map-note hidden>O mapa vem do OpenStreetMap e só é carregado quando você toca no botão.</p></div>`;
+}
+function placeCard(ev) {
+  const dirs = maps.directions(ev);
+  if (!dirs.length) return '';
+  const where = [ev.address, [ev.city, ev.state].filter(Boolean).join('/')].filter(Boolean).join(', ');
+  return html`<div class="place-card" id="local">
+    <div class="place-head"><span class="place-pin" aria-hidden="true">📍</span><div><h3>${ev.venue || 'Local do evento'}</h3><p>${where}</p></div></div>
+    ${maps.hasCoords(ev) ? mapFacade({ kind: 'venue', lat: ev.venue_lat, lng: ev.venue_lng, title: `Mapa do local: ${ev.venue || where}`, button: 'Mostrar mapa' }) : ''}
+    <p class="directions-title">Como chegar</p>
+    <div class="directions">${dirs.map((d) => html`<a class="btn btn-ghost btn-sm dir-${d.key}" href="${d.href}" target="_blank" rel="noopener" aria-label="Como chegar pelo ${d.label} (abre em outra aba)">${d.label}</a>`)}</div></div>`;
+}
+function modalityRoute(ev, m, rt) {
+  const link = maps.safeHref(m.route_url);
+  if (!rt && !link) return '';
+  const base = `/e/${ev.slug}/modalidades/${m.id}`;
+  return html`<div class="mod-route">
+    ${rt ? html`<p class="muted">Percurso de ${maps.fmtKm(rt.distance_m)} km calculado pelo traçado${rt.ascent_m ? `, com ${Math.round(rt.ascent_m)} m de subida acumulada` : ''}.</p>
+    ${mapFacade({ kind: 'route', src: `${base}/percurso.json`, title: `Percurso — ${m.name}`, button: 'Ver percurso' })}` : ''}
+    <div class="route-links">${rt ? html`<a class="btn btn-ghost btn-sm" href="${base}/percurso.gpx" download aria-label="Baixar o percurso de ${m.name} em GPX">Baixar GPX</a>` : ''}${link ? html`<a class="btn btn-ghost btn-sm" href="${link}" target="_blank" rel="noopener nofollow">${maps.routeLinkLabel(link)}</a>` : ''}</div></div>`;
+}
+
 async function loadPublicEvent(req) {
   const ev = await db.one('SELECT * FROM events WHERE slug=?', req.params.slug);
   if (!ev) throw new NotFound('Evento não encontrado.');
@@ -164,13 +204,16 @@ r.get('/e/:slug', async (req, res) => {
   const faq = require('../lib/eventFacts').faqOf(ev);
   const payBlocked = st === 'open' && await require('../lib/events').isPaidEvent(ev.id)
     && !(await require('../lib/receiving').checkoutOptions(await db.one('SELECT * FROM organizations WHERE id=?', ev.org_id))).methods.length;
-  res.page({ title: ev.name, ...share.eventMeta(ev), wide: true, body: html`
+  const routes = new Map((await db.all('SELECT modality_id, point_count, distance_m, ascent_m FROM modality_routes WHERE event_id=?', ev.id)).map((x) => [Number(x.modality_id), x]));
+  const hasDirections = maps.directions(ev).length > 0;
+  const routeUrl = maps.safeHref(ev.route_url);
+  res.page({ title: ev.name, ...share.eventMeta(ev), wide: true, scripts: maps.hasCoords(ev) || routes.size ? ['/static/js/mapa.js'] : [], body: html`
   ${ev.status === 'draft' ? raw('<div class="alert alert-warn">Prévia de rascunho privado — visível apenas para a equipe do organizador.</div>') : ''}
   ${ev.is_demo ? raw('<div class="alert alert-info">Evento fictício de demonstração.</div>') : ''}
   <section class="event-hero" style="${ev.cover_path ? `--cover:url('/media/${ev.cover_path}')` : ''}"><div>
-    ${await statusBadge(ev)}<h1>${ev.name}</h1>
+    ${await statusBadge(ev)}${st === 'open' && await hasDonationLot(ev) ? html` ${badge(DONATION_BADGE, 'info')}` : ''}<h1>${ev.name}</h1>
     <p class="lead">${fmtDate(ev.start_utc, ev.timezone)} · largada ${fmtTime(ev.start_utc, ev.timezone)} (horário de ${tzLabel(ev.timezone)})</p>
-    <p>${ev.venue ? `${ev.venue} — ` : ''}${ev.address}, ${ev.city}/${ev.state}</p>
+    <p>${ev.venue ? `${ev.venue} — ` : ''}${ev.address}, ${ev.city}/${ev.state}${hasDirections ? html` · <a class="hero-link" href="#local">${maps.hasCoords(ev) ? 'Ver no mapa e como chegar' : 'Como chegar'}</a>` : ''}</p>
     <div class="actions">${st === 'open' ? html`<a class="btn btn-lg" href="${regHref}">Inscrever-se</a>` : ''}
       ${published ? html`<a class="btn btn-ghost" href="/e/${ev.slug}/resultados">Resultados</a>` : ''}
       ${req.user ? html`<form method="post" action="/e/${ev.slug}/favorito" class="inline">${csrf(req)}<button class="btn btn-ghost" aria-pressed="${fav ? 'true' : 'false'}">${fav ? '★ Favorito' : '☆ Favoritar'}</button></form>` : html`<a class="btn btn-ghost" href="/entrar?volta=/e/${ev.slug}">☆ Favoritar</a>`}
@@ -181,11 +224,13 @@ r.get('/e/:slug', async (req, res) => {
   <div class="cols"><div class="col-main">
     <section class="card"><h2>Sobre o evento</h2><div class="prose">${raw(paragraphs(ev.description))}</div></section>
     ${videos.length ? html`<section class="card" id="videos"><h2>Vídeos</h2><div class="video-grid">${videos.map((v, i) => { const label = v.title || `${i + 1} de ${videos.length}, ${ev.name}`; return html`<figure class="video"><a class="yt-facade" href="${yt.watchUrl(v.youtube_id)}" data-yt="${v.youtube_id}" data-yt-title="${v.title || `Vídeo ${i + 1} de ${videos.length}, ${ev.name}`}" rel="noopener" target="_blank" aria-label="Reproduzir vídeo: ${label}"><img src="${yt.thumb(v.youtube_id)}" alt="" loading="lazy" decoding="async" width="480" height="360"><span class="yt-play" aria-hidden="true"></span></a>${v.title ? html`<figcaption>${v.title}</figcaption>` : ''}</figure>`; })}</div></section>` : ''}
-    <section class="card"><h2>Modalidades e percurso</h2>${await Promise.all(mods.map(async (m) => html`<p><strong>${m.name}</strong>${m.distance_km ? ` — ${String(m.distance_km).replace('.', ',')} km` : ''}${m.start_time ? ` · largada ${m.start_time}` : ''}${m.capacity ? ` · ${Math.max(0, m.capacity - await counts.modality(m.id))} vagas restantes de ${m.capacity}` : ''}</p>`))}
-      ${ev.route_info ? html`<div class="prose">${raw(paragraphs(ev.route_info))}</div>` : ''}${ev.route_url ? html`<p><a href="${ev.route_url}" rel="noopener" target="_blank">Ver mapa do percurso</a></p>` : ''}
+    <section class="card" id="percurso"><h2>Modalidades e percurso</h2>${placeCard(ev)}
+      ${await Promise.all(mods.map(async (m) => html`<div class="mod-item"><p><strong>${m.name}</strong>${m.distance_km ? ` — ${String(m.distance_km).replace('.', ',')} km` : ''}${m.start_time ? ` · largada ${m.start_time}` : ''}${m.capacity ? ` · ${Math.max(0, m.capacity - await counts.modality(m.id))} vagas restantes de ${m.capacity}` : ''}</p>${modalityRoute(ev, m, routes.get(Number(m.id)))}</div>`))}
+      ${ev.route_info ? html`<div class="prose">${raw(paragraphs(ev.route_info))}</div>` : ''}${routeUrl ? html`<p><a href="${routeUrl}" rel="noopener nofollow" target="_blank">Ver mapa do percurso</a></p>` : ''}
       ${cats.length ? html`<h3>Categorias</h3><p>${cats.map((c) => c.name).join(' · ')}</p>` : ''}</section>
     <section class="card"><h2>Lotes e preços</h2>${lots.length ? html`<div class="table-wrap"><table><thead><tr><th>Lote</th><th>Modalidade</th><th>Preço</th><th>Período</th><th>Situação</th></tr></thead><tbody>
-      ${await Promise.all(lots.map(async (l) => { const cur = await someAsync(mods, async (m) => (await currentLot(ev.id, m.id))?.id === l.id); const ended = (l.ends_utc && l.ends_utc <= now) || (l.quantity != null && await counts.lot(l.id) >= l.quantity); return html`<tr><td>${l.name}</td><td>${l.modality_name || 'Todas'}</td><td>${l.price_cents ? brl(l.price_cents) : 'Gratuito'}</td><td>${l.starts_utc ? fmtDateTime(l.starts_utc, ev.timezone) : 'Imediato'} – ${l.ends_utc ? fmtDateTime(l.ends_utc, ev.timezone) : 'até esgotar'}</td><td>${cur ? badge('Vigente', 'ok') : ended ? badge('Encerrado', 'muted') : badge('Futuro', 'info')}</td></tr>`; }))}</tbody></table></div>
+      ${await Promise.all(lots.map(async (l) => { const cur = await someAsync(mods, async (m) => (await currentLot(ev.id, m.id))?.id === l.id); const ended = (l.ends_utc && l.ends_utc <= now) || (l.quantity != null && await counts.lot(l.id) >= l.quantity); return html`<tr><td>${l.name}</td><td>${l.modality_name || 'Todas'}</td><td>${lotsLib.priceLabel(l)}</td><td>${l.starts_utc ? fmtDateTime(l.starts_utc, ev.timezone) : 'Imediato'} – ${l.ends_utc ? fmtDateTime(l.ends_utc, ev.timezone) : 'até esgotar'}</td><td>${cur ? badge('Vigente', 'ok') : ended ? badge('Encerrado', 'muted') : badge('Futuro', 'info')}</td></tr>`; }))}</tbody></table></div>
+      ${lots.some(lotsLib.isDonation) ? html`<p class="muted">Inscrição por doação: não há pagamento. Leve o item indicado no dia da retirada do kit; ele é conferido pela equipe do evento.</p>` : ''}
       ${ev.fee_percent > 0 && ev.fee_payer === 'athlete' ? html`<p class="muted">Taxa de serviço de ${String(ev.fee_percent).replace('.', ',')}% acrescida no pagamento.</p>` : ''}` : empty('Preços ainda não divulgados.')}</section>
     ${kits.length ? html`<section class="card"><h2>Kits</h2>${await Promise.all(kits.map(async (k) => html`<h3>${k.name}${k.extra_price_cents ? ` (+ ${brl(k.extra_price_cents)})` : ''}${await kitBlockingItem(k.id) ? ' (esgotado)' : ''}</h3><p>${k.description}</p>${await (async () => { const its = await db.all('SELECT name FROM kit_items WHERE kit_id=? ORDER BY sort, id', k.id); return its.length ? html`<p class="muted">Itens: ${its.map((x) => x.name).join(', ')}</p>` : ''; })()}${k.has_shirt ? html`<p class="muted">Camiseta: ${(await db.all('SELECT size FROM kit_sizes WHERE kit_id=? ORDER BY id', k.id)).map((s) => s.size).join(', ')}</p>` : ''}`))}
       ${products.length ? html`<h3>Produtos extras</h3><p>${products.map((p) => `${p.name} (${brl(p.price_cents)})`).join(' · ')}</p>` : ''}</section>` : ''}
@@ -199,6 +244,24 @@ r.get('/e/:slug', async (req, res) => {
     ${org?.status === 'active' ? chatWidget(req, ev) : ''}
   </aside></div>` });
 });
+/** Traçado limpo de uma modalidade (mesma visibilidade da página do evento: rascunho só para a equipe). */
+async function routeOf(req) {
+  const ev = await loadPublicEvent(req);
+  const m = await db.one('SELECT * FROM modalities WHERE id=? AND event_id=?', Number(req.params.mid) || 0, ev.id);
+  const rt = m && await db.one('SELECT * FROM modality_routes WHERE modality_id=? AND event_id=?', m.id, ev.id);
+  if (!rt) throw new NotFound('Percurso não encontrado.');
+  return { ev, m, rt, points: json(rt.points, []), cache: ev.status === 'draft' ? 'private, no-store' : 'public, max-age=300' };
+}
+r.get('/e/:slug/modalidades/:mid/percurso.json', async (req, res) => {
+  const { m, rt, points, cache } = await routeOf(req);
+  res.set('Cache-Control', cache).json({ name: m.name, distance_m: rt.distance_m, ascent_m: rt.ascent_m, points: points.map((p) => [p[0], p[1]]) });
+});
+r.get('/e/:slug/modalidades/:mid/percurso.gpx', async (req, res) => {
+  const { ev, m, points, cache } = await routeOf(req);
+  res.attachment(`${ev.slug}-${require('../lib/util').slugify(m.name) || 'percurso'}.gpx`).type('application/gpx+xml').set('Cache-Control', cache)
+    .send(maps.buildGpx({ name: `${ev.name} — ${m.name}`, points }));
+});
+
 /** Botão Compartilhar: nativo do celular quando houver; senão, menu com redes e copiar link. */
 function shareMenu(ev, url) {
   const text = share.shortText(ev, 140);

@@ -104,8 +104,8 @@
         const res = await fetch(`/api/consulta/${kind}/${d}${inp.dataset.lookupQuery || ''}`, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
         const j = await res.json().catch(() => ({}));
         if (!res.ok || !j.ok) { say(j.message || 'Não foi possível consultar agora. Preencha manualmente.', 'error'); return; }
-        $('[data-fill]', form).forEach((el) => put(el, j.fill[el.dataset.fill]));
-        $('[data-fill-text]', form).forEach((el) => { const v = j.fill[el.dataset.fillText]; if (v) { el.textContent = v; const extra = el.closest('[data-lookup-extra]'); if (extra) extra.hidden = false; } });
+        $$('[data-fill]', form).forEach((el) => put(el, j.fill[el.dataset.fill]));
+        $$('[data-fill-text]', form).forEach((el) => { const v = j.fill[el.dataset.fillText]; if (v) { el.textContent = v; const extra = el.closest('[data-lookup-extra]'); if (extra) extra.hidden = false; } });
         say(`Dados consultados em ${j.source}. Confira antes de continuar.`, 'ok');
       } catch (e) { say('Não foi possível consultar agora. Preencha manualmente.', 'error'); } finally { busy = false; btn.disabled = false; }
     };
@@ -115,6 +115,31 @@
   });
   // Máscara de CEP
   $$('input[data-mask=cep]').forEach((inp) => inp.addEventListener('input', () => { const d = inp.value.replace(/\D/g, '').slice(0, 8); inp.value = d.length > 5 ? `${d.slice(0, 5)}-${d.slice(5)}` : d; }));
+
+  // Lotes do evento: mostra o preço só na inscrição paga e o item só na doação de alimento. Sem JS, os dois aparecem.
+  $$('select[data-lot-kind]').forEach((sel) => {
+    const form = sel.form || document;
+    const apply = () => { $$('[data-lot-show]', form).forEach((el) => { el.hidden = el.dataset.lotShow !== sel.value; }); };
+    sel.addEventListener('change', apply); apply();
+  });
+
+  // Ingressos guardados no aparelho (uso sem internet): pertencem a uma conta. Ao sair ou ao entrar com outra
+  // conta, a cópia é apagada. O dono fica gravado no próprio cache (não depende do localStorage).
+  try {
+    const owner = (document.body && document.body.dataset && document.body.dataset.account) || '';
+    if (typeof caches !== 'undefined' && caches && caches.has) {
+      caches.has('ingressos-v1').then((has) => (has ? caches.open('ingressos-v1').then((c) => c.match('/__ingressos-dono__')).then((res) => (res ? res.text() : '')).then((saved) => {
+        // sem conta (saiu) ou cópia de outra conta: apaga. Cópia ainda sem dona gravada (sendo salva agora pelo service
+        // worker nesta mesma visita): não mexe, para não apagar a lista que acabou de ser guardada
+        if (!owner || (saved && saved !== owner)) return caches.delete('ingressos-v1');
+        return null;
+      }) : null)).catch(() => {});
+      $$('form[action="/sair"]').forEach((f) => f.addEventListener('submit', () => {
+        try { caches.delete('ingressos-v1'); } catch (e) { /* sem cache */ }
+        try { if (navigator.serviceWorker && navigator.serviceWorker.controller) navigator.serviceWorker.controller.postMessage({ type: 'clear-tickets' }); } catch (e) { /* sem service worker */ }
+      }));
+    }
+  } catch (e) { /* navegador sem Cache Storage */ }
 
   // Envio automático ao escolher o arquivo (ex.: foto de perfil)
   $$('input[type=file][data-autosubmit]').forEach((inp) => inp.addEventListener('change', () => { if (inp.files.length) inp.form.submit(); }));
@@ -197,8 +222,11 @@
   });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && sheet && !sheet.hidden) closeSheet(); });
   // iPhone/iPad: o guia aparece sozinho uma vez (como não há aviso automático do navegador)
-  if (isIOS && !standalone && !store.get('ios-guia-visto') && !$('.cookie')) {
-    setTimeout(() => { if (sheet && sheet.hidden) { openSheet(); store.set('ios-guia-visto', '1'); } }, 1500);
+  // Não nas telas de uso rápido (leitor de QR Code da equipe, ingresso) nem com o leitor aberto: o guia ficaria por
+  // trás da câmera e roubaria o foco
+  const busyScreen = () => !!$('[data-scanner]') || !!$('[data-ticket]') || !!(document.documentElement && document.documentElement.classList && document.documentElement.classList.contains('scanner-open'));
+  if (isIOS && !standalone && !store.get('ios-guia-visto') && !$('.cookie') && !busyScreen()) {
+    setTimeout(() => { if (sheet && sheet.hidden && !busyScreen()) { openSheet(); store.set('ios-guia-visto', '1'); } }, 1500);
   }
   if (standalone) document.documentElement.classList.add('is-app');
   refresh();

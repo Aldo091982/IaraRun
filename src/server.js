@@ -24,6 +24,10 @@ setInterval(refreshMp, 6 * 3600 * 1000).unref();
 const purgeChat = () => require('./lib/attendant').purgeOld().catch((e) => console.error('atendente virtual', e.message));
 setTimeout(purgeChat, 90000).unref();
 setInterval(purgeChat, 12 * 3600 * 1000).unref();
+// Retirada do kit: apaga assinaturas, histórico e aceites 2 anos após o evento (prazo informado na Política de Privacidade)
+const purgeKit = () => require('./lib/kitPickup').purgeExpired().catch((e) => console.error('retirada do kit', e.message));
+setTimeout(purgeKit, 120000).unref();
+setInterval(purgeKit, 12 * 3600 * 1000).unref();
 // Recarrega as integrações salvas (útil com mais de uma instância do app)
 setInterval(() => { require('./lib/integrations').load().catch((e) => console.error('integrações', e.message)); }, 60000).unref();
 app.listen(config.port, config.host, () => console.log(`Plataforma em ${config.baseUrl} (escutando em ${config.host}:${config.port}) (ambiente: ${config.env}, pagamentos: ${config.mp.mode})`));

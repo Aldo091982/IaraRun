@@ -9,6 +9,7 @@ const config = require('../config');
 const { brl, fmtDate, fmtTime, fmtDateTime, tzLabel, json, nowIso } = require('./util');
 const { publicStatus, PUBLIC_STATUS, currentLot } = require('./events');
 const { currentPublished } = require('./results');
+const lotsLib = require('./lots');
 
 const cut = (s, n) => { const t = String(s ?? '').replace(/\r\n/g, '\n').trim(); return t.length > n ? `${t.slice(0, n)}… (texto cortado)` : t; };
 const orNull = (s) => (String(s ?? '').trim() ? String(s).trim() : null);
@@ -46,7 +47,9 @@ async function publicFacts(ev, { full = false } = {}) {
     descricao: cut(ev.description, full ? 6000 : 2500),
     modalidades: mods.map((m) => ({ nome: m.name, distancia_km: m.distance_km ?? null, horario_largada: m.start_time || null })),
     lotes: lots.filter((l) => full || lotState(l) === 'vigente' || lotState(l) === 'futuro').map((l) => ({
-      nome: l.name, modalidade: l.modality_name || 'todas', preco: l.price_cents ? brl(l.price_cents) : 'gratuito',
+      // tipo e preço como na página do evento: "R$ 50,00", "Gratuito" ou "Doação: 1 kg de alimento não perecível"
+      nome: l.name, modalidade: l.modality_name || 'todas', tipo: lotsLib.KINDS[lotsLib.kindOf(l)], preco: lotsLib.priceLabel(l),
+      ...(lotsLib.isDonation(l) ? { doacao_a_levar_na_retirada_do_kit: l.donation_item } : {}),
       inicio: l.starts_utc ? fmtDateTime(l.starts_utc, tz) : 'imediato', fim: l.ends_utc ? fmtDateTime(l.ends_utc, tz) : 'até esgotar', situacao: lotState(l),
     })),
     taxa_de_servico: ev.fee_percent > 0 && ev.fee_payer === 'athlete' ? `${String(ev.fee_percent).replace('.', ',')}% acrescida no pagamento` : 'nenhuma acrescida ao atleta',

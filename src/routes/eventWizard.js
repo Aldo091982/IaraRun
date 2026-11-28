@@ -11,6 +11,10 @@ const aiAssist = require('../lib/aiAssist');
 const ai = require('../lib/ai');
 const kitStock = require('../lib/kitStock');
 const youtube = require('../lib/youtube');
+const lotsLib = require('../lib/lots');
+const kitPickup = require('../lib/kitPickup');
+const maps = require('../lib/maps');
+const { ASSET_V } = require('../views/layout');
 
 const r = express.Router();
 r.use((req, res, next) => (req.path.startsWith('/cadastro') ? next('router') : next()));
@@ -70,6 +74,46 @@ async function videosBlock(req, ev) {
   ${list.length < max ? html`<form method="post" action="${base}" class="subform" novalidate>${csrf(req)}<div class="row">${field('url', 'Endereço do vídeo no YouTube', { id: 'video-url', required: true, placeholder: 'https://www.youtube.com/watch?v=…', hint: 'Aceita links youtube.com/watch, youtu.be, Shorts, transmissões ao vivo e de incorporação.', attrs: 'inputmode="url" autocomplete="off"' })}${field('title', 'Título (opcional)', { id: 'video-title', attrs: 'maxlength="100"', hint: youtube.hasKey() ? 'Em branco, usamos o título do YouTube.' : '' })}</div><button class="btn btn-sm">Adicionar vídeo</button></form>` : html`<p class="muted">Limite de ${max} vídeos atingido. Remova um para adicionar outro.</p>`}</section>`;
 }
 
+/** Etapa 7: como a entrega do kit fica comprovada (lib/kitPickup.js). Vale para as próximas entregas. */
+function kitConfirmField(v) {
+  const cur = kitPickup.modeOf(v);
+  return html`<fieldset class="choice-list" id="confirmacao-kit"><legend>Confirmação da entrega do kit</legend>
+    <p class="hint">Escolha como a entrega fica comprovada. Pode mudar depois, até durante a retirada: a escolha vale para as próximas entregas.</p>
+    ${Object.entries(kitPickup.MODES).map(([k, m]) => html`<label class="choice"><input type="radio" name="kit_confirm_mode" value="${k}" ${k === cur ? raw('checked') : ''}><span><strong>${m.label}</strong><small>${m.help}</small></span></label>`)}
+    <p class="hint">Com assinatura, a imagem fica em área privada, com registro de cada visualização, e é apagada 2 anos após o evento (Política de Privacidade). A pessoa que retira por outra assina por ela.</p></fieldset>`;
+}
+
+/** Etapa 2: ponto do local no mapa. Sem JavaScript: latitude/longitude ou link do Google Maps; com JS: mapa do Leaflet. */
+function venuePicker(ev) {
+  const has = maps.hasCoords(ev);
+  const lv = (n) => (has ? maps.fmtCoord(n) : '');
+  return html`<fieldset class="map-picker" id="mapa-local" data-map-picker data-geocode="/organizador/eventos/${ev.id}/localizar" data-leaflet="/static/vendor/leaflet/leaflet.js?v=${ASSET_V}" data-leaflet-css="/static/vendor/leaflet/leaflet.css?v=${ASSET_V}">
+    <legend>Local no mapa (recomendado)</legend>
+    <p class="hint">Com o ponto marcado, a página do evento mostra o mapa e os botões "Como chegar" (Google Maps, Waze e Apple Mapas). Para localizar, só o endereço do evento é enviado ao OpenStreetMap. Se mudar o endereço, localize de novo.</p>
+    <div class="map-picker-actions"><button class="btn btn-ghost" name="acao" value="localizar" data-map-geocode>Localizar o endereço no mapa</button><button type="button" class="btn btn-ghost" data-map-show hidden>${has ? 'Ajustar no mapa' : 'Marcar no mapa'}</button></div>
+    <p class="map-status" data-map-status role="status" aria-live="polite">${has ? html`Ponto marcado: ${lv(ev.venue_lat)}, ${lv(ev.venue_lng)}. <a href="${maps.osmLink(ev.venue_lat, ev.venue_lng)}" target="_blank" rel="noopener">Conferir no OpenStreetMap</a>` : 'Nenhum ponto marcado ainda.'}</p>
+    <div class="map-canvas" data-map-canvas hidden role="region" aria-label="Mapa para marcar o local do evento"></div>
+    <p class="hint" data-map-drag-hint hidden>Arraste o marcador ou toque no mapa para mudar o ponto. Depois, toque em "Salvar rascunho" ou "Salvar e avançar".</p>
+    <div class="row">${field('venue_lat', 'Latitude', { value: lv(ev.venue_lat), placeholder: '-1.455833', attrs: 'autocomplete="off" spellcheck="false" data-map-lat' })}${field('venue_lng', 'Longitude', { value: lv(ev.venue_lng), placeholder: '-48.490200', attrs: 'autocomplete="off" spellcheck="false" data-map-lng' })}</div>
+    ${field('map_link', 'Ou cole o link do Google Maps (ou as coordenadas)', { placeholder: 'https://www.google.com/maps/place/…/@-1.4558,-48.4902,17z', attrs: 'autocomplete="off" spellcheck="false" maxlength="3000"', hint: 'No Google Maps, abra o local e copie o endereço completo da barra do navegador. Links curtos (maps.app.goo.gl) não trazem as coordenadas: abra o link antes e copie o endereço completo. Para apagar o ponto, deixe latitude e longitude em branco e salve.' })}
+  </fieldset>`;
+}
+
+/** Etapa 2: percurso de cada modalidade (link https e/ou arquivo GPX; do arquivo fica só o traçado limpo). */
+function routeForms(req, ev, mods, rmap) {
+  if (!mods.length) return '';
+  return html`<section class="route-admin" id="percursos"><h2>Percurso de cada modalidade (opcional)</h2>
+  <p class="hint">Envie o arquivo GPX exportado do relógio ou do aplicativo e/ou cole o link do percurso (Google My Maps, Strava, Komoot, Wikiloc, Garmin Connect…; o link precisa começar com https://). Do arquivo guardamos só o traçado (latitude, longitude e altitude), com até ${maps.MAX_POINTS} pontos: horário, frequência cardíaca, nome do aparelho e outros dados do relógio são descartados, e o arquivo enviado não fica guardado.</p>
+  ${mods.map((m) => { const rt = rmap.get(Number(m.id)); return html`<form method="post" action="/organizador/eventos/${ev.id}/modalidades/${m.id}/percurso" enctype="multipart/form-data" class="subform card route-form" id="percurso-mod-${m.id}">${csrf(req)}
+    <h3>${m.name}</h3>
+    <p class="muted">${rt ? html`Traçado salvo: ${maps.fmtKm(rt.distance_m)} km calculados${rt.ascent_m != null ? `, subida acumulada de ${Math.round(rt.ascent_m)} m` : ''} (${String(rt.point_count)} pontos). <a href="/e/${ev.slug}/modalidades/${m.id}/percurso.gpx">Baixar o GPX limpo</a>` : 'Nenhum arquivo GPX enviado.'}</p>
+    ${field('route_url', 'Link do percurso (opcional)', { id: `rt-url-${m.id}`, value: m.route_url, placeholder: 'https://www.strava.com/routes/…', attrs: 'inputmode="url" autocomplete="off" spellcheck="false" maxlength="600"' })}
+    <div class="field"><label for="rt-gpx-${m.id}">${rt ? 'Trocar o arquivo GPX' : 'Arquivo GPX (opcional)'}</label><input type="file" id="rt-gpx-${m.id}" name="gpx" aria-describedby="rt-gpx-${m.id}-hint"><small class="hint" id="rt-gpx-${m.id}-hint">Arquivo .gpx de até 5 MB.</small></div>
+    ${rt ? field('remove_gpx', 'Remover o traçado do arquivo GPX', { type: 'checkbox', id: `rt-rm-${m.id}` }) : ''}
+    <button class="btn btn-sm">Salvar percurso</button></form>`; })}
+  </section>`;
+}
+
 async function stepForm(req, ev, step, extra = {}) {
   const v = ev || {};
   const nav = html`<div class="wizard-nav">${step > 1 && ev ? html`<a class="btn btn-ghost" href="/organizador/eventos/${ev.id}/editar?etapa=${step - 1}">Voltar</a>` : ''}<button class="btn btn-ghost" name="acao" value="salvar">Salvar rascunho</button><button class="btn" name="acao" value="avancar">Salvar e avançar</button></div>`;
@@ -92,13 +136,20 @@ async function stepForm(req, ev, step, extra = {}) {
       </fieldset>` : ''}
       ${nav}</form>
       ${ev ? await bannersBlock(req, ev) : ''}${ev && youtube.enabled() ? await videosBlock(req, ev) : ''}`;
-    case 2: return html`<form method="post" action="${action}" novalidate>${csrf(req)}
+    case 2: {
+      const rmap = new Map((await db.all('SELECT modality_id, point_count, distance_m, ascent_m FROM modality_routes WHERE event_id=?', ev.id)).map((x) => [Number(x.modality_id), x]));
+      const routeCell = (m) => { const rt = rmap.get(Number(m.id)); return [rt ? `GPX ${maps.fmtKm(rt.distance_m)} km` : '', m.route_url ? (maps.routeServiceOf(m.route_url) || 'link') : ''].filter(Boolean).join(' + ') || '—'; };
+      // O primeiro botão do formulário é o do "Enter": salvar (e não localizar o endereço, que trocaria o ponto digitado)
+      return html`<form method="post" action="${action}" novalidate>${csrf(req)}<button class="default-submit" name="acao" value="salvar" tabindex="-1" aria-hidden="true">Salvar rascunho</button>
       ${require('../lib/cepProvider').enabled() ? field('cep_lookup', 'CEP do local (opcional, para preencher o endereço)', { attrs: 'inputmode="numeric" data-mask="cep" data-lookup="cep" autocomplete="off"', hint: 'Digite o CEP para preencher endereço, cidade e UF. Confira e complete com o número.' }) : ''}
       <div class="row">${field('venue', 'Local (nome)', { value: v.venue })}${field('address', 'Endereço', { value: v.address, required: true, attrs: 'data-fill="address"' })}</div>
       <div class="row">${field('city', 'Cidade', { value: v.city, required: true, attrs: 'data-fill="city"' })}${field('state', 'UF', { value: v.state, required: true, attrs: 'data-fill="state"', options: [['', '—'], ...UF] })}</div>
-      ${field('route_info', 'Descrição do percurso', { type: 'textarea', value: v.route_info })}${field('route_url', 'Link do mapa do percurso (opcional)', { type: 'url', value: v.route_url })}${nav}</form>
-      <h2>Modalidades e distâncias</h2>${itemsTable(req, ev, 'modality', ['Nome', 'Distância', 'Vagas', 'Largada'], mods.map((m) => ({ id: m.id, cells: [m.name, m.distance_km ? `${m.distance_km} km` : '—', m.capacity ?? 'Sem limite', m.start_time || '—'] })))}
-      ${sub('modality', html`<div class="row">${field('name', 'Nome (ex.: 5 km)', { required: true, id: 'm-name' })}${field('distance_km', 'Distância (km)', { type: 'number', attrs: 'step="0.001" min="0"', id: 'm-dist' })}${field('capacity', 'Vagas', { type: 'number', attrs: 'min="1"', id: 'm-cap' })}${field('start_time', 'Horário de largada', { type: 'time', id: 'm-time' })}</div>`)}`;
+      ${venuePicker(ev)}
+      ${field('route_info', 'Descrição do percurso', { type: 'textarea', value: v.route_info })}${field('route_url', 'Link do mapa do percurso geral (opcional)', { type: 'url', value: v.route_url, hint: 'Para o percurso de cada distância (arquivo GPX ou link), use "Percurso de cada modalidade", mais abaixo.' })}${nav}</form>
+      <h2>Modalidades e distâncias</h2>${itemsTable(req, ev, 'modality', ['Nome', 'Distância', 'Vagas', 'Largada', 'Percurso'], mods.map((m) => ({ id: m.id, cells: [m.name, m.distance_km ? `${m.distance_km} km` : '—', m.capacity ?? 'Sem limite', m.start_time || '—', routeCell(m)] })))}
+      ${sub('modality', html`<div class="row">${field('name', 'Nome (ex.: 5 km)', { required: true, id: 'm-name' })}${field('distance_km', 'Distância (km)', { type: 'number', attrs: 'step="0.001" min="0"', id: 'm-dist' })}${field('capacity', 'Vagas', { type: 'number', attrs: 'min="1"', id: 'm-cap' })}${field('start_time', 'Horário de largada', { type: 'time', id: 'm-time' })}</div>`)}
+      ${routeForms(req, ev, mods, rmap)}`;
+    }
     case 3: {
       const cats = await db.all('SELECT c.*, m.name mn FROM categories c LEFT JOIN modalities m ON m.id=c.modality_id WHERE c.event_id=?', ev.id);
       return html`${tip('A categoria de cada atleta é atribuída automaticamente pela idade na data da prova e pelo sexo informado. Crie ao menos "Geral".')}
@@ -110,9 +161,10 @@ async function stepForm(req, ev, step, extra = {}) {
     }
     case 4: {
       const lots = await db.all('SELECT l.*, m.name mn FROM lots l LEFT JOIN modalities m ON m.id=l.modality_id WHERE l.event_id=? ORDER BY sort,id', ev.id);
-      return html`${tip('Os lotes viram automaticamente pelo período ou quando a quantidade esgota, na ordem abaixo. Preço zero = inscrição gratuita.')}
-      ${itemsTable(req, ev, 'lot', ['Ordem', 'Lote', 'Modalidade', 'Preço', 'Início', 'Fim', 'Quantidade'], lots.map((l) => ({ id: l.id, cells: [String(l.sort), l.name, l.mn || 'Todas', l.price_cents ? brl(l.price_cents) : 'Gratuito', fmtDateTime(l.starts_utc, ev.timezone), fmtDateTime(l.ends_utc, ev.timezone), l.quantity ?? 'Sem limite'] })))}
-      ${sub('lot', html`<div class="row">${field('name', 'Nome (ex.: 1º lote)', { required: true, id: 'l-name' })}${field('modality_id', 'Modalidade', { options: modOpts, id: 'l-mod' })}${field('price', 'Preço (R$)', { attrs: 'inputmode="decimal"', id: 'l-price', placeholder: '0,00' })}${field('sort', 'Ordem', { type: 'number', value: lots.length + 1, id: 'l-sort' })}</div>
+      return html`${tip('Os lotes viram automaticamente pelo período ou quando a quantidade esgota, na ordem abaixo. Cada lote pode ser pago, gratuito ou por doação de alimento (a pessoa entrega o item na retirada do kit; não há cobrança nem comissão).')}
+      ${itemsTable(req, ev, 'lot', ['Ordem', 'Lote', 'Modalidade', 'Tipo', 'Preço', 'Início', 'Fim', 'Quantidade'], lots.map((l) => ({ id: l.id, cells: [String(l.sort), l.name, l.mn || 'Todas', lotsLib.KINDS[lotsLib.kindOf(l)], lotsLib.priceLabel(l), fmtDateTime(l.starts_utc, ev.timezone), fmtDateTime(l.ends_utc, ev.timezone), l.quantity ?? 'Sem limite'] })))}
+      ${sub('lot', html`<div class="row">${field('name', 'Nome (ex.: 1º lote)', { required: true, id: 'l-name' })}${field('modality_id', 'Modalidade', { options: modOpts, id: 'l-mod' })}${field('kind', 'Tipo de inscrição', { options: Object.entries(lotsLib.KINDS), id: 'l-kind', attrs: 'data-lot-kind' })}${field('sort', 'Ordem', { type: 'number', value: lots.length + 1, id: 'l-sort' })}</div>
+        <div class="row"><div data-lot-show="paid">${field('price', 'Preço (R$)', { attrs: 'inputmode="decimal"', id: 'l-price', placeholder: '0,00', hint: 'Só para inscrição paga. Gratuita e doação não têm cobrança.' })}</div><div data-lot-show="donation">${field('donation_item', 'Item da doação', { id: 'l-donation', placeholder: lotsLib.DONATION_EXAMPLE, attrs: 'maxlength="120"', hint: 'Obrigatório na doação. Aparece na página do evento, na inscrição, no ingresso e na lista de inscritos. A pessoa entrega o item na retirada do kit.' })}</div></div>
         <div class="row">${field('starts_local', `Início (${tzLabel(ev.timezone)})`, { type: 'datetime-local', id: 'l-start' })}${field('ends_local', `Fim (${tzLabel(ev.timezone)})`, { type: 'datetime-local', id: 'l-end' })}${field('quantity', 'Quantidade', { type: 'number', attrs: 'min="1"', id: 'l-qty' })}</div>`)}
       <form method="post" action="${action}">${csrf(req)}${nav}</form>`;
     }
@@ -150,6 +202,7 @@ async function stepForm(req, ev, step, extra = {}) {
       return html`<form method="post" action="${action}" novalidate>${csrf(req)}
       ${field('kit_pickup_info', 'Retirada dos kits: locais, datas, horários e documentos exigidos', { type: 'textarea', value: v.kit_pickup_info, required: true })}
       ${field('allow_third_party_pickup', 'Permitir retirada por terceiros (com registro de nome e documento)', { type: 'checkbox', value: v.allow_third_party_pickup })}
+      ${kitConfirmField(v)}
       <div class="row">${field('support_email', 'E-mail de atendimento do evento', { type: 'email', value: v.support_email, required: true })}${field('support_phone', 'Telefone de atendimento do evento', { value: v.support_phone, required: true })}</div>
       ${field('faq_text', 'Perguntas frequentes (opcional)', { type: 'textarea', rows: 8, value: aiAssist.formatFaq(aiAssist.faqOf(v)), placeholder: 'P: Qual a idade mínima?\nR: 16 anos, com autorização do responsável.\n\nP: Posso retirar o kit de outra pessoa?\nR: Sim, com o documento do atleta.', hint: `Aparecem na página do evento e ajudam o atendente virtual. Comece a pergunta com "P:" e a resposta com "R:"; separe cada par com uma linha em branco. Até ${aiAssist.FAQ_MAX} perguntas. Para apagar, remova o par.` })}${nav}</form>
       <h2>Pontos de retirada</h2>${itemsTable(req, ev, 'point', ['Ponto'], pts.map((p) => ({ id: p.id, cells: [p.name] })))}${sub('point', field('name', 'Nome do ponto (ex.: Loja Centro — Balcão 1)', { required: true, id: 'pt-n' }))}`;
@@ -180,7 +233,7 @@ async function loadEv(req) { const ev = await eventForOrg(Number(req.params.id),
 r.get('/eventos/:id/editar', async (req, res) => {
   const ev = await loadEv(req);
   const step = Math.min(9, Math.max(1, Number(req.query.etapa) || ev.wizard_step || 1));
-  res.page({ title: `Editar — ${ev.name}`, wide: true, body: html`<section class="card wizard"><p><a href="/organizador/eventos/${ev.id}">← ${ev.name}</a> ${ev.status === 'draft' ? badge('Rascunho', 'muted') : badge('Publicado', 'ok')}</p>
+  res.page({ title: `Editar — ${ev.name}`, wide: true, scripts: step === 2 ? ['/static/js/mapa.js'] : [], body: html`<section class="card wizard"><p><a href="/organizador/eventos/${ev.id}">← ${ev.name}</a> ${ev.status === 'draft' ? badge('Rascunho', 'muted') : badge('Publicado', 'ok')}</p>
   ${steps(STEPS.map((l, i) => ({ label: l, href: `/organizador/eventos/${ev.id}/editar?etapa=${i + 1}` })), step)}${await stepForm(req, ev, step)}</section>` });
 });
 
@@ -197,13 +250,18 @@ r.post('/eventos/:id/editar', upload(3).fields([{ name: 'cover', maxCount: 1 }, 
     if (banner) set.share_banner_path = store(banner, { isPrivate: false });
     else if (b.remove_share_banner) set.share_banner_path = null;
     if (b.share_text !== undefined) { const t = String(b.share_text).replace(/\s+/g, ' ').trim(); if (t.length > 200) throw new UserError('O texto curto de divulgação deve ter até 200 caracteres.'); set.share_text = t || null; }
-  } else if (step === 2) Object.assign(set, { venue: b.venue || null, address: b.address || null, city: b.city || null, state: UF.includes(b.state) ? b.state : null, route_info: b.route_info || null, route_url: b.route_url || null });
+  } else if (step === 2) {
+    Object.assign(set, { venue: b.venue || null, address: b.address || null, city: b.city || null, state: UF.includes(b.state) ? b.state : null, route_info: b.route_info || null, route_url: maps.parseWebUrl(b.route_url) });
+    const c = maps.coordsFromForm(b); // undefined = formulário sem os campos do mapa (não muda o ponto)
+    if (c !== undefined) Object.assign(set, { venue_lat: c ? c.lat : null, venue_lng: c ? c.lng : null });
+  }
   else if (step === 3) Object.assign(set, { ranking_basis: b.ranking_basis === 'gun' ? 'gun' : 'net', review_days: Math.max(0, Math.min(60, Number(b.review_days) || 0)) });
   else if (step === 6) {
     Object.assign(set, { change_policy: b.change_policy || null, cancel_policy: b.cancel_policy || null, change_deadline_utc: zonedToUtc(b.change_deadline_local, ev.timezone), change_fee_cents: toCents(b.change_fee), allow_modality_change: b.allow_modality_change ? 1 : 0, allow_shirt_change: b.allow_shirt_change ? 1 : 0, allow_transfer: b.allow_transfer ? 1 : 0 });
     if ((b.regulation || '') !== (ev.regulation || '')) { set.regulation = b.regulation || null; set.regulation_version = ev.regulation_version + 1; }
   } else if (step === 7) {
     Object.assign(set, { kit_pickup_info: b.kit_pickup_info || null, allow_third_party_pickup: b.allow_third_party_pickup ? 1 : 0, support_email: b.support_email || null, support_phone: b.support_phone || null });
+    if (b.kit_confirm_mode !== undefined) set.kit_confirm_mode = kitPickup.MODES[b.kit_confirm_mode] ? b.kit_confirm_mode : kitPickup.modeOf(ev);
     if (b.faq_text !== undefined) { const list = aiAssist.parseFaq(b.faq_text); set.faq = list.length ? JSON.stringify(list) : null; }
   }
   else if (step === 8) Object.assign(set, { fee_payer: b.fee_payer === 'organizer' ? 'organizer' : 'athlete', reservation_minutes: Math.max(5, Math.min(120, Number(b.reservation_minutes) || 15)), allow_duplicate: b.allow_duplicate ? 1 : 0 });
@@ -211,9 +269,64 @@ r.post('/eventos/:id/editar', upload(3).fields([{ name: 'cover', maxCount: 1 }, 
   set.wizard_step = Math.max(ev.wizard_step, next); set.updated_at = nowIso();
   const keys = Object.keys(set);
   await db.run(`UPDATE events SET ${keys.map((k) => `${k}=?`).join(', ')} WHERE id=? AND org_id=?`, ...keys.map((k) => set[k]), ev.id, req.org.id);
-  await audit(req, 'event.updated', { orgId: req.org.id, entity: 'event', entityId: ev.id, detail: { step, regulation_version: set.regulation_version } });
+  await audit(req, 'event.updated', { orgId: req.org.id, entity: 'event', entityId: ev.id, detail: { step, regulation_version: set.regulation_version, kit_confirm_mode: set.kit_confirm_mode && set.kit_confirm_mode !== ev.kit_confirm_mode ? set.kit_confirm_mode : undefined } });
+  if (step === 2 && b.acao === 'localizar') { // sem JavaScript: salva o endereço e localiza no servidor
+    const g = geoAllowed(req.user.id) ? await maps.geocode({ address: set.address, city: set.city, state: set.state }) : { ok: false, error: 'limit', message: GEO_LIMIT_MSG };
+    await audit(req, 'event.geocoded', { orgId: req.org.id, entity: 'event', entityId: ev.id, detail: { found: g.ok, error: g.error, cached: g.cached || undefined } });
+    if (g.ok) { await db.run('UPDATE events SET venue_lat=?, venue_lng=? WHERE id=? AND org_id=?', g.lat, g.lng, ev.id, req.org.id); res.flash('success', `Endereço salvo e localizado no mapa: ${g.label}. Confira o ponto (latitude ${g.lat}, longitude ${g.lng}) e ajuste se precisar.`); } else res.flash('error', `Endereço salvo. ${g.message}`);
+    return res.redirect(303, `/organizador/eventos/${ev.id}/editar?etapa=2#mapa-local`);
+  }
   if (b.acao !== 'avancar') res.flash('success', 'Rascunho salvo.');
   res.redirect(303, `/organizador/eventos/${ev.id}/editar?etapa=${next}`);
+});
+
+// Localização do endereço (Nominatim, no servidor): no máximo 20 consultas a cada 10 minutos por pessoa, além da
+// fila de 1 por segundo para o servidor todo (src/lib/maps.js)
+const GEO_LIMIT_MSG = 'Muitas consultas de endereço em pouco tempo. Aguarde alguns minutos ou marque o ponto no mapa, cole o link do Google Maps ou digite as coordenadas.';
+/** Limite por pessoa numa janela de tempo (na memória deste processo). */
+function windowLimiter(max, ms = 10 * 60000) {
+  const hits = new Map();
+  return (userId) => {
+    const now = Date.now(); const list = (hits.get(userId) || []).filter((t) => now - t < ms);
+    if (list.length >= max) { hits.set(userId, list); return false; }
+    list.push(now); hits.set(userId, list);
+    if (hits.size > 5000) hits.delete(hits.keys().next().value);
+    return true;
+  };
+}
+const geoAllowed = windowLimiter(20);
+// Arquivo GPX: ler um arquivo de 5 MB ocupa o servidor por até meio segundo; no máximo 10 envios a cada 10 minutos por pessoa
+const GPX_LIMIT = 10;
+const gpxAllowed = windowLimiter(GPX_LIMIT);
+/** Com JavaScript: localiza o endereço digitado (ainda não salvo) e devolve o ponto para o mapa. Não grava nada. */
+r.post('/eventos/:id/localizar', async (req, res) => {
+  const ev = await loadEv(req); const b = req.body || {};
+  if (!geoAllowed(req.user.id)) return res.status(429).json({ ok: false, message: GEO_LIMIT_MSG });
+  const pick = (k) => String(b[k] ?? ev[k] ?? '').replace(/\s+/g, ' ').trim().slice(0, 200);
+  const g = await maps.geocode({ address: pick('address'), city: pick('city'), state: UF.includes(pick('state')) ? pick('state') : '' });
+  await audit(req, 'event.geocoded', { orgId: req.org.id, entity: 'event', entityId: ev.id, detail: { found: g.ok, error: g.error, cached: g.cached || undefined } });
+  res.set('Cache-Control', 'no-store').json(g.ok ? { ok: true, lat: g.lat, lng: g.lng, label: g.label } : { ok: false, message: g.message });
+});
+
+/** Percurso de uma modalidade: link https e/ou arquivo GPX (até 5 MB). Do GPX fica só o traçado limpo. */
+r.post('/eventos/:id/modalidades/:mid/percurso', upload(maps.MAX_GPX_BYTES / 1048576).single('gpx'), (req, res, next) => ((req.headers['content-type'] || '').startsWith('multipart') ? csrfAfterMultipart(req, res, next) : next()), async (req, res) => {
+  const ev = await loadEv(req); const mid = Number(req.params.mid); const b = req.body || {};
+  const m = await db.one('SELECT * FROM modalities WHERE id=? AND event_id=?', mid, ev.id);
+  if (!m) throw new UserError('Modalidade não encontrada.', 404);
+  const url = maps.parseRouteUrl(b.route_url);
+  if (req.file && req.file.size && !gpxAllowed(req.user.id)) throw new UserError(`Muitos arquivos GPX enviados em pouco tempo (até ${GPX_LIMIT} a cada 10 minutos). Aguarde alguns minutos e envie de novo.`, 429);
+  const gpx = req.file && req.file.size ? maps.parseGpx(req.file.buffer) : null;
+  await db.tx(async () => {
+    await db.run('UPDATE modalities SET route_url=? WHERE id=? AND event_id=?', url, mid, ev.id);
+    if (gpx) {
+      await db.run(`INSERT INTO modality_routes(modality_id,event_id,points,point_count,distance_m,ascent_m,descent_m,updated_by,updated_at) VALUES(?,?,?,?,?,?,?,?,?)
+        ON CONFLICT (modality_id) DO UPDATE SET points=EXCLUDED.points, point_count=EXCLUDED.point_count, distance_m=EXCLUDED.distance_m, ascent_m=EXCLUDED.ascent_m, descent_m=EXCLUDED.descent_m, updated_by=EXCLUDED.updated_by, updated_at=EXCLUDED.updated_at`,
+      mid, ev.id, JSON.stringify(gpx.points), gpx.points.length, gpx.distance_m, gpx.ascent_m, gpx.descent_m, req.user.id, nowIso());
+    } else if (b.remove_gpx) await db.run('DELETE FROM modality_routes WHERE modality_id=? AND event_id=?', mid, ev.id);
+  });
+  await audit(req, 'event.route_updated', { orgId: req.org.id, entity: 'event', entityId: ev.id, detail: { modality: mid, link: url ? new URL(url).hostname : null, gpx: gpx ? { points: gpx.points.length, raw_points: gpx.raw_points, distance_m: gpx.distance_m } : b.remove_gpx ? 'removed' : undefined } });
+  res.flash('success', gpx ? `Percurso de ${m.name} salvo: ${maps.fmtKm(gpx.distance_m)} km calculados pelo arquivo${gpx.ascent_m != null ? `, subida acumulada de ${gpx.ascent_m} m` : ''}. Guardamos só o traçado (${gpx.points.length} pontos).` : b.remove_gpx ? `Traçado de ${m.name} removido.` : `Percurso de ${m.name} salvo.`);
+  res.redirect(303, `/organizador/eventos/${ev.id}/editar?etapa=2#percurso-mod-${mid}`);
 });
 
 const videosOff = () => new UserError('Os vídeos do YouTube estão desativados pela administração da plataforma.');
@@ -293,7 +406,7 @@ r.post('/eventos/:id/itens/:type', async (req, res) => {
     if (t === 'category-preset') {
       for (const g of ['F', 'M']) for (const [a, z] of [[0, 19], [20, 29], [30, 39], [40, 49], [50, 59], [60, 69], [70, null]]) await db.run('INSERT INTO categories(event_id,name,gender,min_age,max_age) VALUES(?,?,?,?,?)', ev.id, `${g === 'F' ? 'Feminino' : 'Masculino'} ${z == null ? `${a}+` : `${a}-${z}`}`, g, a, z);
     }
-    if (t === 'lot') { if (!b.name) throw new UserError('Informe o nome do lote.'); const s = zonedToUtc(b.starts_local, ev.timezone), e = zonedToUtc(b.ends_local, ev.timezone); if (s && e && e <= s) throw new UserError('O fim do lote deve ser depois do início.'); await db.run('INSERT INTO lots(event_id,modality_id,name,price_cents,starts_utc,ends_utc,quantity,sort) VALUES(?,?,?,?,?,?,?,?)', ev.id, await optMod(ev, b.modality_id), b.name.trim(), toCents(b.price), s, e, b.quantity ? Number(b.quantity) : null, Number(b.sort) || 0); }
+    if (t === 'lot') { if (!b.name) throw new UserError('Informe o nome do lote.'); const s = zonedToUtc(b.starts_local, ev.timezone), e = zonedToUtc(b.ends_local, ev.timezone); if (s && e && e <= s) throw new UserError('O fim do lote deve ser depois do início.'); const lk = lotsLib.parseLotForm(b); await db.run('INSERT INTO lots(event_id,modality_id,name,price_cents,kind,donation_item,starts_utc,ends_utc,quantity,sort) VALUES(?,?,?,?,?,?,?,?,?,?)', ev.id, await optMod(ev, b.modality_id), b.name.trim(), lk.price_cents, lk.kind, lk.donation_item, s, e, b.quantity ? Number(b.quantity) : null, Number(b.sort) || 0); }
     if (t === 'kit') { if (!b.name) throw new UserError('Informe o nome do kit.'); const sizes = parsePairs(b.sizes); const items = kitStock.parseKitItems(b); const id = Number((await db.run('INSERT INTO kits(event_id,name,description,extra_price_cents,has_shirt) VALUES(?,?,?,?,?)', ev.id, b.name.trim(), b.description || null, toCents(b.extra_price), sizes.length ? 1 : 0)).lastInsertRowid); for (const [s, n] of sizes) await db.run('INSERT INTO kit_sizes(kit_id,size,stock) VALUES(?,?,?)', id, s, n); for (const [i, [n, q]] of items.entries()) await db.run('INSERT INTO kit_items(kit_id,name,stock,sort) VALUES(?,?,?,?)', id, n, q, i); }
     if (t === 'product') { if (!b.name) throw new UserError('Informe o produto.'); const vs = parsePairs(b.variants); if (!vs.length) throw new UserError('Informe ao menos uma variação com estoque.'); const id = Number((await db.run('INSERT INTO products(event_id,name,price_cents) VALUES(?,?,?)', ev.id, b.name.trim(), toCents(b.price))).lastInsertRowid); for (const [l, n] of vs) await db.run('INSERT INTO product_variants(product_id,label,stock) VALUES(?,?,?)', id, l, n); }
     if (t === 'question') { if (!b.label || !b.purpose) throw new UserError('Informe pergunta e finalidade.'); const opts = b.type === 'select' ? String(b.options || '').split(',').map((x) => x.trim()).filter(Boolean) : []; if (b.type === 'select' && opts.length < 2) throw new UserError('Informe ao menos duas opções.'); await db.run('INSERT INTO questions(event_id,modality_id,label,purpose,type,options,required) VALUES(?,?,?,?,?,?,?)', ev.id, await optMod(ev, b.modality_id), b.label.trim(), b.purpose.trim(), ['text', 'select', 'checkbox'].includes(b.type) ? b.type : 'text', JSON.stringify(opts), b.required ? 1 : 0); }
@@ -313,7 +426,7 @@ r.post('/eventos/:id/itens/:type/:itemId/remover', async (req, res) => {
   const used = fk === 'coupon_id' ? await db.one('SELECT 1 FROM orders WHERE coupon_id=?', id) : fk ? await db.one(`SELECT 1 FROM registrations WHERE ${fk}=?`, id) : t === 'product' ? await db.one('SELECT 1 FROM order_items i JOIN product_variants v ON v.id=i.variant_id WHERE v.product_id=?', id) : null;
   if (t === 'question') { await db.run('UPDATE questions SET active=0 WHERE id=?', id); } // preserva respostas e versão
   else if (used) { if (t === 'product') await db.run('UPDATE products SET active=0 WHERE id=?', id); else if (t === 'coupon') await db.run('UPDATE coupons SET active=0 WHERE id=?', id); else throw new UserError('Item já utilizado em inscrições: não pode ser removido. Ajuste vagas ou período.'); }
-  else await db.tx(async () => { if (t === 'kit') { await db.run('DELETE FROM kit_sizes WHERE kit_id=?', id); await db.run('DELETE FROM kit_items WHERE kit_id=?', id); await db.run('DELETE FROM kit_stock_moves WHERE kit_id=?', id); } if (t === 'product') await db.run('DELETE FROM product_variants WHERE product_id=?', id); if (t === 'modality') { await db.run('DELETE FROM categories WHERE modality_id=?', id); await db.run('DELETE FROM lots WHERE modality_id=?', id); } await db.run(`DELETE FROM ${tbl} WHERE id=?`, id); });
+  else await db.tx(async () => { if (t === 'kit') { await db.run('DELETE FROM kit_sizes WHERE kit_id=?', id); await db.run('DELETE FROM kit_items WHERE kit_id=?', id); await db.run('DELETE FROM kit_stock_moves WHERE kit_id=?', id); } if (t === 'product') await db.run('DELETE FROM product_variants WHERE product_id=?', id); if (t === 'modality') { await db.run('DELETE FROM categories WHERE modality_id=?', id); await db.run('DELETE FROM lots WHERE modality_id=?', id); await db.run('DELETE FROM modality_routes WHERE modality_id=?', id); } await db.run(`DELETE FROM ${tbl} WHERE id=?`, id); });
   await audit(req, `event.item_removed.${t}`, { orgId: req.org.id, entity: 'event', entityId: ev.id, detail: { id } });
   res.redirect(303, `/organizador/eventos/${ev.id}/editar?etapa=${step}`);
 });
@@ -343,13 +456,14 @@ r.post('/eventos/:id/status', async (req, res) => {
 r.post('/eventos/:id/duplicar', async (req, res) => {
   const ev = await loadEv(req);
   const id = await db.tx(async () => {
-    const cols = ['name', 'description', 'sport', 'timezone', 'venue', 'address', 'city', 'state', 'route_info', 'route_url', 'cover_path', 'share_banner_path', 'share_text', 'regulation', 'change_policy', 'cancel_policy', 'allow_transfer', 'allow_modality_change', 'allow_shirt_change', 'change_fee_cents', 'kit_pickup_info', 'faq', 'support_phone', 'support_email', 'fee_percent', 'fee_payer', 'reservation_minutes', 'allow_duplicate', 'capacity', 'ranking_basis', 'review_days', 'allow_third_party_pickup'];
+    const cols = ['name', 'description', 'sport', 'timezone', 'venue', 'address', 'city', 'state', 'route_info', 'route_url', 'cover_path', 'share_banner_path', 'share_text', 'regulation', 'change_policy', 'cancel_policy', 'allow_transfer', 'allow_modality_change', 'allow_shirt_change', 'change_fee_cents', 'kit_pickup_info', 'faq', 'support_phone', 'support_email', 'fee_percent', 'fee_payer', 'reservation_minutes', 'allow_duplicate', 'capacity', 'ranking_basis', 'review_days', 'allow_third_party_pickup', 'kit_confirm_mode', 'venue_lat', 'venue_lng'];
     const vals = cols.map((c) => (c === 'name' ? `${ev.name} (cópia)` : ev[c]));
     const nid = Number((await db.run(`INSERT INTO events(org_id,slug,status,wizard_step,regulation_version,${cols.join(',')}) VALUES(?,?,'draft',1,0,${cols.map(() => '?').join(',')})`, req.org.id, await uniqueSlug(`${ev.name} copia`), ...vals)).lastInsertRowid);
     const modMap = {};
-    for (const m of await db.all('SELECT * FROM modalities WHERE event_id=?', ev.id)) modMap[m.id] = Number((await db.run('INSERT INTO modalities(event_id,name,distance_km,capacity,start_time,sort) VALUES(?,?,?,?,?,?)', nid, m.name, m.distance_km, m.capacity, m.start_time, m.sort)).lastInsertRowid);
+    for (const m of await db.all('SELECT * FROM modalities WHERE event_id=?', ev.id)) modMap[m.id] = Number((await db.run('INSERT INTO modalities(event_id,name,distance_km,capacity,start_time,sort,route_url) VALUES(?,?,?,?,?,?,?)', nid, m.name, m.distance_km, m.capacity, m.start_time, m.sort, m.route_url)).lastInsertRowid);
+    for (const rt of await db.all('SELECT * FROM modality_routes WHERE event_id=?', ev.id)) if (modMap[rt.modality_id]) await db.run('INSERT INTO modality_routes(modality_id,event_id,points,point_count,distance_m,ascent_m,descent_m,updated_by,updated_at) VALUES(?,?,?,?,?,?,?,?,?)', modMap[rt.modality_id], nid, rt.points, rt.point_count, rt.distance_m, rt.ascent_m, rt.descent_m, req.user.id, nowIso());
     for (const c of await db.all('SELECT * FROM categories WHERE event_id=?', ev.id)) await db.run('INSERT INTO categories(event_id,modality_id,name,gender,min_age,max_age) VALUES(?,?,?,?,?,?)', nid, modMap[c.modality_id] ?? null, c.name, c.gender, c.min_age, c.max_age);
-    for (const l of await db.all('SELECT * FROM lots WHERE event_id=?', ev.id)) await db.run('INSERT INTO lots(event_id,modality_id,name,price_cents,quantity,sort) VALUES(?,?,?,?,?,?)', nid, modMap[l.modality_id] ?? null, l.name, l.price_cents, l.quantity, l.sort); // períodos precisam ser redefinidos
+    for (const l of await db.all('SELECT * FROM lots WHERE event_id=?', ev.id)) await db.run('INSERT INTO lots(event_id,modality_id,name,price_cents,kind,donation_item,quantity,sort) VALUES(?,?,?,?,?,?,?,?)', nid, modMap[l.modality_id] ?? null, l.name, l.price_cents, l.kind, l.donation_item, l.quantity, l.sort); // períodos precisam ser redefinidos
     for (const k of await db.all('SELECT * FROM kits WHERE event_id=?', ev.id)) { const kid = Number((await db.run('INSERT INTO kits(event_id,name,description,extra_price_cents,has_shirt) VALUES(?,?,?,?,?)', nid, k.name, k.description, k.extra_price_cents, k.has_shirt)).lastInsertRowid); for (const s of await db.all('SELECT * FROM kit_sizes WHERE kit_id=?', k.id)) await db.run('INSERT INTO kit_sizes(kit_id,size,stock) VALUES(?,?,?)', kid, s.size, s.stock); for (const x of await db.all('SELECT * FROM kit_items WHERE kit_id=?', k.id)) await db.run('INSERT INTO kit_items(kit_id,name,stock,limits_sales,sort) VALUES(?,?,?,?,?)', kid, x.name, x.stock, x.limits_sales, x.sort); }
     for (const p of await db.all('SELECT * FROM products WHERE event_id=? AND active=1', ev.id)) { const pid = Number((await db.run('INSERT INTO products(event_id,name,description,price_cents) VALUES(?,?,?,?)', nid, p.name, p.description, p.price_cents)).lastInsertRowid); for (const v of await db.all('SELECT * FROM product_variants WHERE product_id=?', p.id)) await db.run('INSERT INTO product_variants(product_id,label,stock) VALUES(?,?,?)', pid, v.label, v.stock); }
     for (const q of await db.all('SELECT * FROM questions WHERE event_id=? AND active=1', ev.id)) await db.run('INSERT INTO questions(event_id,modality_id,label,purpose,type,options,required) VALUES(?,?,?,?,?,?,?)', nid, modMap[q.modality_id] ?? null, q.label, q.purpose, q.type, q.options, q.required);

@@ -46,6 +46,7 @@ async function createApp() {
       ],
       shortcuts: [
         { name: 'Eventos', url: '/eventos', icons: [{ src: '/static/img/icon-192.png?v=2', sizes: '192x192' }] },
+        { name: 'Meus ingressos', short_name: 'Ingressos', description: 'QR Code de retirada do kit, também sem internet', url: '/minha-conta/ingressos', icons: [{ src: '/static/img/icon-192.png?v=2', sizes: '192x192' }] },
         { name: 'Minhas inscrições', url: '/minha-conta', icons: [{ src: '/static/img/icon-192.png?v=2', sizes: '192x192' }] },
       ],
     }));
@@ -54,8 +55,15 @@ async function createApp() {
   app.get('/sw.js', (req, res) => res.type('application/javascript').set({ 'Cache-Control': 'no-cache', 'Service-Worker-Allowed': '/' }).send(swSource));
   app.get('/favicon.ico', (req, res) => res.redirect(301, '/static/img/favicon-32.png?v=2'));
   app.get('/offline', (req, res) => res.set('Cache-Control', 'no-cache').send(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0b0b0b"><title>Sem conexão · ${APP_NAME}</title><link rel="stylesheet" href="/static/css/app.css?v=${ASSET_V}"></head>
-<body class="offline-page"><main class="offline-box"><img src="/static/img/icon-192.png?v=2" alt="" width="96" height="96"><h1>Sem conexão</h1><p>Você está sem internet. Inscrições, pagamentos e resultados precisam de conexão para mostrar informações atualizadas.</p><button class="btn btn-lg" onclick="location.reload()">Tentar de novo</button></main></body></html>`));
+<body class="offline-page"><main class="offline-box"><img src="/static/img/icon-192.png?v=2" alt="" width="96" height="96"><h1>Sem conexão</h1><p>Você está sem internet. Inscrições, pagamentos e resultados precisam de conexão para mostrar informações atualizadas.</p><p>Seus ingressos (QR Code da retirada do kit) abrem sem internet se você já os abriu neste aparelho.</p><p><a class="btn btn-lg" href="/minha-conta/ingressos">Meus ingressos</a></p><button class="btn btn-ghost btn-lg" onclick="location.reload()">Tentar de novo</button></main></body></html>`));
 
+  // Bibliotecas do navegador instaladas pelo npm (sem CDN): só o arquivo usado, com a mesma regra de cache dos estáticos
+  const jsqrFile = require.resolve('jsqr/dist/jsQR.js'); // leitor de QR Code onde o navegador não tem BarcodeDetector (ex.: iPhone)
+  app.get('/static/vendor/jsqr/jsQR.js', (req, res) => res.sendFile(jsqrFile, { maxAge: config.isProd ? '7d' : 0 }));
+  // Leaflet (mapas do local e do percurso): carregado pelo public/js/mapa.js só quando a pessoa toca em "Mostrar mapa"
+  const leafletDir = path.dirname(require.resolve('leaflet/dist/leaflet.js'));
+  app.get(['/static/vendor/leaflet/leaflet.js', '/static/vendor/leaflet/leaflet.css'], (req, res) => res.sendFile(path.join(leafletDir, path.basename(req.path)), { maxAge: config.isProd ? '7d' : 0 }));
+  app.use('/static/vendor/leaflet/images', express.static(path.join(leafletDir, 'images'), { maxAge: config.isProd ? '7d' : 0, index: false }));
   app.use('/static', express.static(path.join(config.root, 'public'), { maxAge: config.isProd ? '7d' : 0 }));
   app.use('/media', express.static(config.publicUploadDir, { maxAge: '1d' })); // somente arquivos públicos (logos, capas)
   app.use(require('./lib/analytics').middleware); // visitas: contagem anônima, sem cookies
@@ -95,7 +103,9 @@ async function createApp() {
   app.use((req, res, next) => {
     // /descadastro: o token assinado no link é a autorização; o programa de e-mail faz o POST de um clique (RFC 8058)
     if (req.method !== 'POST' || req.path.startsWith('/api/') || req.path === '/descadastro') return next();
-    if ((req.headers['content-type'] || '').startsWith('multipart/form-data')) return next(); // verificado após o multer
+    if (/^multipart\//i.test(String(req.headers['content-type'] || '').trim())) { // conferido após o multer, só nas rotas com upload
+      return require('./lib/guards').multipartAllowed(req.path) ? next() : next(new UserError('Sessão do formulário expirou. Recarregue a página e tente novamente.', 403));
+    }
     if (req.body?._csrf && req.body._csrf === req.csrfToken) return next();
     next(new UserError('Sessão do formulário expirou. Recarregue a página e tente novamente.', 403));
   });
@@ -111,11 +121,13 @@ async function createApp() {
   app.use(require('./routes/eventChat')); // atendente virtual da página do evento
   app.use(require('./routes/campaigns').publicRouter); // descadastro de um clique das campanhas
   app.use(require('./routes/checkout'));
+  app.use('/minha-conta/ingressos', require('./routes/tickets')); // Meus ingressos (antes de /minha-conta)
   app.use('/minha-conta', require('./routes/athlete'));
   app.use('/organizador', require('./routes/onboarding'));
   app.use('/organizador', require('./routes/organizer'));
   app.use('/organizador', require('./routes/eventWizard'));
   app.use('/organizador', require('./routes/operations'));
+  app.use('/organizador', require('./routes/kitDesk')); // retirada do kit: leitor de QR Code, assinatura, comprovantes
   app.use('/organizador', require('./routes/campaigns')); // aba Campanhas do evento
   app.use('/admin', require('./routes/adminAnalytics'));
   app.use('/admin', require('./routes/admin'));

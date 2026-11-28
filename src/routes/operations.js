@@ -2,17 +2,18 @@
 const express = require('express');
 const db = require('../db');
 const config = require('../config');
-const { html, raw, brl, fmtDateTime, fmtDuration, fmtPace, parseDuration, json, UserError, nowIso, toCsv, maskCpf } = require('../lib/util');
+const { html, raw, brl, fmtDateTime, fmtDuration, fmtPace, parseDuration, json, UserError, nowIso, toCsv, maskCpf, randomToken } = require('../lib/util');
 const { fmtCpf } = require('../lib/docs');
 const { assertCan, can, eventForOrg } = require('../lib/orgs');
 const { publicStatus, PUBLIC_STATUS, eventStats } = require('../lib/events');
 const { cancelRegistration } = require('../lib/orders');
 const kitStock = require('../lib/kitStock');
+const kitPickup = require('../lib/kitPickup');
 const payments = require('../lib/payments');
 const results = require('../lib/results');
 const { audit, sendMail } = require('../lib/core');
 const { requireOrg, upload, csrfAfterMultipart } = require('../lib/guards');
-const { csrf, field, badge, table, tip, empty, errorsBox } = require('../views/layout');
+const { csrf, field, badge, table, tip, empty, errorsBox, ASSET_V } = require('../views/layout');
 const share = require('../lib/share');
 const ai = require('../lib/ai');
 const promoAgent = require('../lib/promoAgent');
@@ -64,11 +65,13 @@ async function regQuery(e, q) {
 r.get('/eventos/:id/inscritos', async (req, res) => {
   const e = await ev(req, 'registrations'); const q = req.query;
   const rows = await regQuery(e, q); const mods = await db.all('SELECT id,name FROM modalities WHERE event_id=?', e.id);
+  const donations = rows.some((g) => g.donation_item);
   res.page({ title: 'Inscritos', wide: true, body: html`${await tabs(req, e, '/inscritos')}
   <form class="filters inline-filters">${field('q', 'Nome, CPF, nº ou pedido', { value: q.q })}${field('status', 'Situação', { value: q.status, options: [['', 'Todas'], ...Object.entries(REG_STATUS).map(([k, v]) => [k, v[0]])] })}${field('modalidade', 'Modalidade', { value: q.modalidade, options: [['', 'Todas'], ...mods.map((m) => [m.id, m.name])] })}<button class="btn">Filtrar</button>
   <a class="btn btn-ghost" href="/organizador/eventos/${e.id}/inscritos.csv?${new URLSearchParams(q)}">Exportar CSV</a></form>
   <p class="muted">${rows.length} registro(s). CPFs mascarados na listagem; a exportação completa é registrada em auditoria.</p>
-  ${table(['Nº', 'Nome', 'CPF', 'Modalidade', 'Categoria', 'Kit/camiseta', 'Pedido', 'Situação', 'Kit'], rows.map((g) => [g.bib || '—', g.name + (g.guardian_name ? ` (resp.: ${g.guardian_name})` : ''), maskCpf(g.cpf), g.modality, g.category || '—', `${g.kit || '—'} ${g.kit_size || ''}`, g.code, badge(...REG_STATUS[g.status]), g.picked ? badge('Entregue', 'ok') : '—']))}` });
+  ${donations ? html`<p class="muted">Inscrições por doação de alimento: confira e receba o item na retirada do kit (coluna "Doação").</p>` : ''}
+  ${table(['Nº', 'Nome', 'CPF', 'Modalidade', 'Categoria', 'Kit/camiseta', ...(donations ? ['Doação'] : []), 'Pedido', 'Situação', 'Kit'], rows.map((g) => [g.bib || '—', g.name + (g.guardian_name ? ` (resp.: ${g.guardian_name})` : ''), maskCpf(g.cpf), g.modality, g.category || '—', `${g.kit || '—'} ${g.kit_size || ''}`, ...(donations ? [g.donation_item || '—'] : []), g.code, badge(...REG_STATUS[g.status]), g.picked ? html`<a href="/organizador/eventos/${e.id}/retiradas/${g.id}" aria-label="Comprovante da retirada do kit de ${g.name}">${badge('Entregue', 'ok')}</a>` : '—']))}` });
 });
 r.get('/eventos/:id/inscritos.csv', async (req, res) => {
   const e = await ev(req, 'registrations');
@@ -78,7 +81,7 @@ r.get('/eventos/:id/inscritos.csv', async (req, res) => {
   res.type('text/csv').attachment(`inscritos-${e.slug}.csv`).send(toCsv(rows, [
     { label: 'Número', key: 'bib' }, { label: 'Nome', key: 'name' }, { label: 'CPF', value: (g) => fmtCpf(g.cpf) }, { label: 'Nascimento', key: 'birth_date' }, { label: 'Sexo', key: 'gender' }, { label: 'E-mail', key: 'email' },
     { label: 'Responsável', key: 'guardian_name' }, { label: 'Modalidade', key: 'modality' }, { label: 'Categoria', key: 'category' }, { label: 'Kit', key: 'kit' }, { label: 'Camiseta', key: 'kit_size' }, { label: 'Equipe', key: 'team_name' },
-    { label: 'Pedido', key: 'code' }, { label: 'Situação', value: (g) => REG_STATUS[g.status][0] }, { label: 'Valor', value: (g) => (g.price_cents / 100).toFixed(2) }, { label: 'Regulamento (versão)', key: 'regulation_version' }, { label: 'Aceite em', key: 'regulation_accepted_at' },
+    { label: 'Pedido', key: 'code' }, { label: 'Situação', value: (g) => REG_STATUS[g.status][0] }, { label: 'Valor', value: (g) => (g.price_cents / 100).toFixed(2) }, { label: 'Doação (item)', key: 'donation_item' }, { label: 'Regulamento (versão)', key: 'regulation_version' }, { label: 'Aceite em', key: 'regulation_accepted_at' },
     ...qs.map((q) => ({ label: `${q.label} (v${q.version})`, value: (g) => json(g.answers, {})[q.id]?.value ?? '' }))]));
 });
 
@@ -112,7 +115,13 @@ r.post('/eventos/:id/solicitacoes/:rid', async (req, res) => {
     await cancelRegistration(q.registration_id, refundCents > 0 ? 'refunded' : 'cancelled');
   }
   if (approve && q.type === 'shirt') { const pl = json(q.payload); await db.run('UPDATE registrations SET kit_size=? WHERE id=?', pl.kit_size, q.registration_id); }
-  if (approve && q.type === 'transfer') { const pl = json(q.payload); await db.run('UPDATE registrations SET name=?, cpf=?, birth_date=?, gender=?, email=?, user_id=NULL WHERE id=?', pl.name, pl.cpf, pl.birth_date, pl.gender, pl.email, q.registration_id); }
+  if (approve && q.type === 'transfer') {
+    // Novo titular: QR Code novo (o antigo, as impressões e as cópias salvas no aparelho deixam de valer na retirada)
+    // e quem fez a inscrição deixa de ver o ingresso (transferred_at). O novo titular vê pelo e-mail confirmado.
+    const pl = json(q.payload); const email = String(pl.email || '').trim().toLowerCase() || null;
+    await db.run('UPDATE registrations SET name=?, cpf=?, birth_date=?, gender=?, email=?, user_id=NULL, qr_token=?, transferred_at=? WHERE id=?', pl.name, pl.cpf, pl.birth_date, pl.gender, email, randomToken(18), nowIso(), q.registration_id);
+    if (email) await sendMail(email, `Inscrição transferida para você — ${e.name}`, `Olá, ${String(pl.name || '').replace(/\s+/g, ' ').trim().slice(0, 80)}!\n\nA inscrição em ${e.name} foi transferida para o seu nome, a pedido do titular anterior, e aprovada pela organização do evento.\n\nPara ver o ingresso com o QR Code de retirada do kit, entre no site com este e-mail (${email}) — se ainda não tem conta, crie uma gratuitamente e confirme o e-mail — e abra:\n${config.baseUrl}/minha-conta/ingressos/${q.registration_id}\n\nO QR Code anterior deixou de valer.`);
+  }
   await db.run('UPDATE requests SET status=?, response=?, decided_by=?, decided_at=?, refund_cents=? WHERE id=?', approve ? 'approved' : 'denied', req.body.response || null, req.user.id, nowIso(), refundCents, q.id);
   const u = await db.one('SELECT email FROM users WHERE id=?', q.user_id);
   await sendMail(u.email, `Sua solicitação foi ${approve ? 'aprovada' : 'recusada'} — ${e.name}`, `${REQ_TYPE[q.type]}: ${approve ? 'aprovada' : 'recusada'}. ${req.body.response || ''}${refundCents ? ` Reembolso de ${brl(refundCents)} solicitado ao provedor de pagamento; o prazo de estorno depende do meio de pagamento.` : ''}`);
@@ -429,63 +438,93 @@ r.post('/eventos/:id/comunicacao', async (req, res) => {
 async function findRegs(e, q) {
   const t = String(q || '').trim(); if (!t) return [];
   const tok = t.includes('/k/') ? t.split('/k/').pop() : t;
-  return await db.all(`SELECT g.*, m.name modality, k.name kit, o.status order_status, (SELECT picked_at FROM kit_pickups WHERE registration_id=g.id) picked FROM registrations g JOIN modalities m ON m.id=g.modality_id LEFT JOIN kits k ON k.id=g.kit_id JOIN orders o ON o.id=g.order_id
+  return await db.all(`SELECT g.*, m.name modality, k.name kit, o.status order_status, kp.picked_at picked, kp.method picked_method, kp.third_party_name picked_third, kp.donation_received picked_donation, ou.name picked_by, pp.name picked_point, ka.status ack_status, ka.answered_role ack_role
+    FROM registrations g JOIN modalities m ON m.id=g.modality_id LEFT JOIN kits k ON k.id=g.kit_id JOIN orders o ON o.id=g.order_id
+    LEFT JOIN kit_pickups kp ON kp.registration_id=g.id LEFT JOIN users ou ON ou.id=kp.operator_id LEFT JOIN pickup_points pp ON pp.id=kp.point_id LEFT JOIN kit_acks ka ON ka.pickup_id=kp.id
     WHERE g.event_id=? AND (g.qr_token=? OR g.bib=? OR g.name ILIKE ? OR (length(?)>=4 AND g.cpf ILIKE ?)) ORDER BY g.name LIMIT 30`, e.id, tok, t, `%${t}%`, t.replace(/\D/g, ''), `%${t.replace(/\D/g, '') || '§'}%`);
 }
+const wantsJson = (req) => /application\/json/.test(req.get('accept') || '');
+/** Leitor de QR Code pela câmera (public/js/scanner.js). Sem JavaScript fica escondido e vale a busca abaixo. */
+// done: entrega com assinatura que acabou de ser registrada (o leitor reabre mostrando o aviso e o link do comprovante)
+const scannerBlock = (req, e, point, done) => html`<div class="scanner-launch" data-scanner hidden data-lookup="/organizador/eventos/${e.id}/checkin/consulta" data-csrf="${req.csrfToken || ''}" data-point="${point}" data-jsqr="/static/vendor/jsqr/jsQR.js?v=${ASSET_V}"${req.query.leitor === '1' ? raw(' data-autostart="1"') : ''}${done ? html` data-done-msg="${done.msg}" data-done-receipt="${done.receipt}"` : ''}>
+  <button type="button" class="btn btn-lg btn-block btn-xl" data-scanner-open><span aria-hidden="true">📷</span> Ler QR Code com a câmera</button>
+  <p class="hint" data-scanner-support>A imagem da câmera fica só neste aparelho: apenas o código lido é consultado.</p></div>
+<div class="scanner" data-scanner-overlay hidden role="dialog" aria-modal="true" aria-labelledby="scanner-title">
+  <div class="scanner-bar"><h2 id="scanner-title">Leitor de QR Code</h2><button type="button" class="btn btn-ghost" data-scanner-close>Fechar</button></div>
+  <div class="scanner-view"><video data-scanner-video playsinline muted autoplay aria-hidden="true"></video><div class="scanner-frame" aria-hidden="true"></div></div>
+  <div class="scanner-tools"><button type="button" class="btn btn-ghost" data-scanner-torch hidden aria-pressed="false">Lanterna</button><button type="button" class="btn btn-ghost" data-scanner-switch hidden>Trocar câmera</button><button type="button" class="btn btn-ghost" data-scanner-retry hidden>Abrir a câmera de novo</button></div>
+  <p class="scanner-msg" data-scanner-msg role="status">Aponte a câmera para o QR Code do ingresso.</p>
+  <div class="scanner-result" data-scanner-result></div>
+  <p class="sr-only" data-scanner-live aria-live="assertive"></p></div>`;
 r.get('/eventos/:id/checkin', async (req, res) => {
   const e = await ev(req, 'kits'); const pts = await db.all('SELECT * FROM pickup_points WHERE event_id=?', e.id);
   const list = await findRegs(e, req.query.q);
-  const totals = await db.one("SELECT (SELECT COUNT(*) FROM registrations WHERE event_id=? AND status='confirmed') total, (SELECT COUNT(*) FROM kit_pickups k JOIN registrations g ON g.id=k.registration_id WHERE g.event_id=?) given, (SELECT COUNT(*) FROM checkins c JOIN registrations g ON g.id=c.registration_id WHERE g.event_id=?) present", e.id, e.id, e.id);
+  const t = await kitPickup.totals(e.id);
   const point = req.query.ponto || req.cookies.ponto || '';
-  res.page({ title: 'Kits e check-in', body: html`${await tabs(req, e, '/checkin')}
-  <section class="card mobile-op"><p>${totals.given}/${totals.total} kits entregues · ${totals.present} check-ins de presença</p>
+  const mode = kitPickup.modeOf(e); const sign = kitPickup.needsSignature(mode);
+  let done = null;
+  if (req.query.leitor === '1' && req.query.entregue) {
+    const k = await db.one('SELECT g.id, g.name, k.method FROM kit_pickups k JOIN registrations g ON g.id=k.registration_id WHERE g.id=? AND g.event_id=?', Number(req.query.entregue) || 0, e.id);
+    if (k) done = { msg: kitPickup.deliveredText(k.name, k.method), receipt: `/organizador/eventos/${e.id}/retiradas/${k.id}` };
+  }
+  res.page({ title: 'Kits e check-in', scripts: ['/static/js/scanner.js'], body: html`${await tabs(req, e, '/checkin')}
+  <section class="card mobile-op"><p>${t.given}/${t.total} kits entregues · ${t.present} check-ins de presença${t.donations ? html` · <strong>Doações recebidas: ${t.donations_received} de ${t.donations}</strong>` : ''}</p>
+  <p class="muted">Confirmação da entrega: <strong>${kitPickup.MODES[mode].label}</strong>${can(req.member, 'events', e.id) ? html` (<a href="/organizador/eventos/${e.id}/editar?etapa=7#confirmacao-kit">alterar</a>)` : ''}${kitPickup.needsAck(mode) || t.ack_pending || t.ack_contested ? html` · aceites pendentes: ${t.ack_pending}${t.ack_contested ? html` · <span class="err">problemas informados: ${t.ack_contested}</span>` : ''}` : ''}</p>
+  <p><a href="/organizador/eventos/${e.id}/retiradas">Retiradas e comprovantes →</a></p>
+  ${scannerBlock(req, e, point, done)}
   <form method="get" class="op-search">${pts.length ? field('ponto', 'Ponto de retirada', { value: point, options: pts.map((p) => [p.id, p.name]) }) : ''}${field('q', 'QR Code, número, nome ou CPF', { value: req.query.q, attrs: 'autofocus autocomplete="off"', hint: 'Leitores de QR Code funcionam como teclado: posicione o cursor aqui e leia o código.' })}<button class="btn btn-block">Buscar</button></form>
   ${req.query.q && !list.length ? empty('Nenhuma inscrição encontrada.') : ''}
   ${await Promise.all(list.map(async (g) => html`<article class="op-card ${g.picked ? 'is-done' : ''}"><h3>${g.name} <small>nº ${g.bib || '—'}</small></h3>
     <p>${g.modality} · ${g.kit || 'sem kit'} ${g.kit_size ? `· camiseta ${g.kit_size}` : ''}</p><p>CPF ${maskCpf(g.cpf)} ${g.guardian_name ? `· responsável: ${g.guardian_name}` : ''}</p>
-    <p>${badge(...REG_STATUS[g.status])} ${g.picked ? badge(`Kit entregue em ${fmtDateTime(g.picked, e.timezone)}`, 'ok') : ''}</p>
+    <p>${badge(...REG_STATUS[g.status])} ${g.picked ? badge(`Kit entregue em ${fmtDateTime(g.picked, e.timezone)}`, 'ok') : ''} ${g.ack_status ? badge(...kitPickup.ackLabel(g.ack_status, g.ack_role)) : ''}</p>
+    ${g.picked ? html`<p class="muted">Por ${g.picked_by}${g.picked_point ? ` (${g.picked_point})` : ''}${g.picked_third ? ` · retirado por ${g.picked_third}` : ''} · ${kitPickup.METHOD[g.picked_method] || kitPickup.METHOD.staff} · <a href="/organizador/eventos/${e.id}/retiradas/${g.id}">Ver comprovante</a></p>` : ''}
+    ${!g.donation_item ? '' : !g.picked ? html`<p class="donation-tag"><span aria-hidden="true">🥫</span> Inscrição por doação: receber ${g.donation_item}</p>`
+      : g.picked_donation === 1 ? html`<p>${badge(`Doação recebida (${g.donation_item})`, 'ok')}</p>`
+      : html`<p>${badge(`Doação não recebida (${g.donation_item})`, 'warn')} <a href="/organizador/eventos/${e.id}/retiradas/${g.id}">registrar no comprovante</a></p>`}
     ${(await db.all('SELECT i.*, v.label, p.name FROM order_items i JOIN product_variants v ON v.id=i.variant_id JOIN products p ON p.id=v.product_id WHERE i.order_id=? AND i.status=\'paid\'', g.order_id)).map((i) => html`<p>Produto extra: ${i.qty}× ${i.name} (${i.label}) ${i.picked_up_at ? badge('entregue', 'ok') : ''}</p>`)}
-    ${g.status === 'confirmed' && !g.picked ? html`<form method="post" action="/organizador/eventos/${e.id}/checkin/${g.id}/kit" class="stack">${csrf(req)}<input type="hidden" name="ponto" value="${point}">
-      ${e.allow_third_party_pickup ? html`<details><summary>Retirada por terceiro</summary>${field('third_name', 'Nome de quem retira', { id: `tn-${g.id}` })}${field('third_doc', 'Documento de quem retira', { id: `td-${g.id}` })}</details>` : ''}
-      <button class="btn btn-lg btn-block">Entregar kit</button></form>` : ''}
+    ${g.status === 'confirmed' && !g.picked ? (sign ? html`<p><a class="btn btn-lg btn-block btn-xl" href="/organizador/eventos/${e.id}/checkin/${g.id}/entrega${point ? `?ponto=${encodeURIComponent(point)}` : ''}">Entregar kit (com assinatura)</a></p>`
+      : html`<form method="post" action="/organizador/eventos/${e.id}/checkin/${g.id}/kit" class="stack">${csrf(req)}<input type="hidden" name="ponto" value="${point}">
+      ${g.donation_item ? field('donation_received', `Doação: ${g.donation_item} — recebida?`, { type: 'checkbox', id: `dn-${g.id}`, hint: 'Marque se a pessoa entregou a doação agora.' }) : ''}
+      ${e.allow_third_party_pickup ? html`<details class="third-details"><summary>Retirado por outra pessoa</summary>${field('third_name', 'Nome de quem retira', { id: `tn-${g.id}` })}${field('third_doc', 'Documento de quem retira', { id: `td-${g.id}` })}</details>` : ''}
+      <button class="btn btn-lg btn-block btn-xl">Entregar kit</button></form>`) : ''}
     ${g.status === 'confirmed' ? html`<form method="post" action="/organizador/eventos/${e.id}/checkin/${g.id}/presenca">${csrf(req)}<input type="hidden" name="ponto" value="${point}"><button class="btn btn-ghost btn-block">Registrar check-in de presença</button></form>` : html`<p class="err">Inscrição não confirmada: não entregar kit.</p>`}</article>`))}</section>` });
 });
 r.post('/eventos/:id/checkin/:gid/kit', async (req, res) => {
-  const e = await ev(req, 'kits');
-  const g = await db.one('SELECT * FROM registrations WHERE id=? AND event_id=?', Number(req.params.gid), e.id);
-  if (!g) throw new UserError('Inscrição não encontrada.', 404);
-  if (g.status !== 'confirmed') throw new UserError('Inscrição não confirmada: kit não pode ser entregue.');
-  const third = req.body.third_name?.trim();
-  if (third && !e.allow_third_party_pickup) throw new UserError('Este evento não permite retirada por terceiros.');
-  if (third && !req.body.third_doc?.trim()) throw new UserError('Informe o documento de quem retira.');
-  const point = (await db.one('SELECT id FROM pickup_points WHERE id=? AND event_id=?', Number(req.body.ponto) || 0, e.id))?.id ?? null;
+  const asJson = wantsJson(req); // leitor de QR Code (fetch): responde em JSON e a câmera continua aberta
+  let e, out;
   try {
-    await db.tx(async () => {
-      await db.run('INSERT INTO kit_pickups(registration_id,operator_id,point_id,third_party_name,third_party_doc) VALUES(?,?,?,?,?)', g.id, req.user.id, point, third || null, third ? req.body.third_doc.trim().slice(0, 40) : null);
-      await db.run("UPDATE order_items SET picked_up_at=?, picked_up_by=? WHERE order_id=? AND status='paid' AND picked_up_at IS NULL", nowIso(), req.user.id, g.order_id);
-    });
+    e = await ev(req, 'kits');
+    out = await kitPickup.deliver(req, e, Number(req.params.gid), req.body);
   } catch (err) {
-    if (err.code !== '23505' && !String(err.message).includes('UNIQUE')) throw err;
-    const k = await db.one('SELECT k.*, u.name op, p.name pt FROM kit_pickups k JOIN users u ON u.id=k.operator_id LEFT JOIN pickup_points p ON p.id=k.point_id WHERE registration_id=?', g.id);
-    throw new UserError(`Kit JÁ ENTREGUE em ${fmtDateTime(k.picked_at, e.timezone)} por ${k.op}${k.pt ? ` (${k.pt})` : ''}${k.third_party_name ? `, retirado por ${k.third_party_name}` : ''}.`, 409);
+    if (asJson && err.expose) return res.status(err.status || 400).json({ ok: false, error: err.message });
+    throw err;
   }
-  await audit(req, 'kit.delivered', { orgId: req.org.id, entity: 'registration', entityId: g.id, detail: { point, third: !!third } });
-  const u = await db.one('SELECT id, email FROM users WHERE id=?', g.buyer_user_id);
-  await require('../lib/delivery').queueUserMessage(u.id, `${e.name}: kit da inscrição nº ${g.bib} retirado${third ? ` por ${third}` : ''}.`);
-  await sendMail(u.email, `Kit retirado — ${e.name}`, `O kit da inscrição nº ${g.bib} foi retirado${third ? ` por ${third}` : ''} em ${fmtDateTime(nowIso(), e.timezone)}.`, 'kit');
-  res.flash('success', `Kit de ${g.name} entregue.`);
-  if (point) res.setCookie('ponto', String(point), { maxAge: 864e5 });
-  res.redirect(303, `/organizador/eventos/${e.id}/checkin`);
+  await audit(req, 'kit.delivered', { orgId: req.org.id, entity: 'registration', entityId: out.g.id, detail: { point: out.point, third: !!out.third, method: out.method, ack: out.ack, donation: out.donation } });
+  try { await kitPickup.notifyDelivered(e, out); } catch (err) { console.error('aviso de kit retirado', err.message); }
+  const msg = kitPickup.deliveredText(out.g.name, out.method);
+  if (out.point) res.setCookie('ponto', String(out.point), { maxAge: 864e5 });
+  if (asJson) return res.json({ ok: true, message: msg, receiptUrl: `/organizador/eventos/${e.id}/retiradas/${out.g.id}` });
+  res.flash('success', msg);
+  // voltando para o leitor: o aviso de entrega aparece dentro dele (senão ficaria escondido atrás da câmera)
+  res.redirect(303, `/organizador/eventos/${e.id}/checkin${kitPickup.truthy(req.body.leitor) ? `?leitor=1&entregue=${out.g.id}` : ''}`);
 });
 r.post('/eventos/:id/checkin/:gid/presenca', async (req, res) => {
-  const e = await ev(req, 'kits');
-  const g = await db.one("SELECT * FROM registrations WHERE id=? AND event_id=? AND status='confirmed'", Number(req.params.gid), e.id);
-  if (!g) throw new UserError('Inscrição não confirmada.');
-  const r0 = await db.run('INSERT INTO checkins(registration_id,operator_id,point_id) VALUES(?,?,?) ON CONFLICT DO NOTHING', g.id, req.user.id, Number(req.body.ponto) || null);
-  if (!r0.changes) throw new UserError('Check-in de presença já registrado para este atleta.', 409);
-  await audit(req, 'checkin.registered', { orgId: req.org.id, entity: 'registration', entityId: g.id });
-  res.flash('success', `Check-in de ${g.name} registrado.`);
-  res.redirect(303, `/organizador/eventos/${e.id}/checkin`);
+  const asJson = wantsJson(req);
+  try {
+    const e = await ev(req, 'kits');
+    const g = await db.one("SELECT * FROM registrations WHERE id=? AND event_id=? AND status='confirmed'", Number(req.params.gid), e.id);
+    if (!g) throw new UserError('Inscrição não confirmada.');
+    const point = (await db.one('SELECT id FROM pickup_points WHERE id=? AND event_id=?', Number(req.body.ponto) || 0, e.id))?.id ?? null;
+    const r0 = await db.run('INSERT INTO checkins(registration_id,operator_id,point_id) VALUES(?,?,?) ON CONFLICT DO NOTHING', g.id, req.user.id, point);
+    if (!r0.changes) throw new UserError('Check-in de presença já registrado para este atleta.', 409);
+    await audit(req, 'checkin.registered', { orgId: req.org.id, entity: 'registration', entityId: g.id });
+    if (asJson) return res.json({ ok: true, message: `Check-in de ${g.name} registrado.` });
+    res.flash('success', `Check-in de ${g.name} registrado.`);
+    res.redirect(303, `/organizador/eventos/${e.id}/checkin`);
+  } catch (err) {
+    if (asJson && err.expose) return res.status(err.status || 400).json({ ok: false, error: err.message });
+    throw err;
+  }
 });
 
 // ---------- Resultados ----------

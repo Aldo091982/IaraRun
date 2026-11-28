@@ -920,6 +920,155 @@ const migrations = [
   `ALTER TABLE campaigns ADD COLUMN vars_snapshot TEXT`, // JSON { evento, data } congelado ao enviar para análise ou confirmar o envio
   `ALTER TABLE ai_usage ADD COLUMN used_fallback BIGINT NOT NULL DEFAULT 0`, // 1 = atendida por um provedor que não é o principal da função
 ],
+// 016 inscrição por doação de alimento (tipo do lote; cópia do item em cada inscrição) e envios do ingresso
+// do comprador para o participante (base do limite diário)
+[
+  `ALTER TABLE lots ADD COLUMN kind TEXT`, // paid | free | donation · NULL (lotes antigos) = definido pelo preço
+  `ALTER TABLE lots ADD COLUMN donation_item TEXT`, // ex.: "1 kg de alimento não perecível" (obrigatório na doação)
+  `ALTER TABLE lots ADD CONSTRAINT lots_kind_valid CHECK (kind IS NULL OR kind IN ('paid','free','donation'))`,
+  `ALTER TABLE lots ADD CONSTRAINT lots_donation_free CHECK (kind IS DISTINCT FROM 'donation' OR (price_cents = 0 AND COALESCE(donation_item, '') <> ''))`,
+  `ALTER TABLE registrations ADD COLUMN donation_item TEXT`, // cópia do item no momento da inscrição (não muda se o lote for editado)
+  `CREATE TABLE ticket_sends (
+  id BIGSERIAL PRIMARY KEY,
+  registration_id BIGINT NOT NULL,
+  sent_by BIGINT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (${NOW})
+)`, // sem o e-mail de destino (já está na inscrição)
+  `CREATE INDEX ticket_sends_reg ON ticket_sends(registration_id, created_at)`,
+  `CREATE INDEX ticket_sends_by ON ticket_sends(sent_by, created_at)`,
+],
+// 017 retirada do kit: modo de confirmação por evento, assinatura na hora (evidência imutável, arquivo em área
+// privada), aceite do atleta no app, doação recebida e histórico somente de acréscimo (correções, lembretes)
+[
+  `ALTER TABLE events ADD COLUMN kit_confirm_mode TEXT NOT NULL DEFAULT 'staff'`, // staff | signature | app | both
+  `ALTER TABLE events ADD CONSTRAINT events_kit_confirm_mode CHECK (kit_confirm_mode IN ('staff','signature','app','both'))`,
+  `ALTER TABLE kit_pickups ADD COLUMN method TEXT NOT NULL DEFAULT 'staff'`, // staff | signature | unable (atleta não pôde assinar)
+  `ALTER TABLE kit_pickups ADD COLUMN items_json TEXT`, // cópia do que foi entregue: { kit, size, extras[], donation }
+  `ALTER TABLE kit_pickups ADD COLUMN donation_item TEXT`,
+  `ALTER TABLE kit_pickups ADD COLUMN donation_received BIGINT`, // NULL = sem doação · 1 recebida · 0 não recebida
+  `ALTER TABLE kit_pickups ADD COLUMN ip TEXT`,
+  `ALTER TABLE kit_pickups ADD COLUMN user_agent TEXT`,
+  `CREATE TABLE kit_signatures (
+  id BIGSERIAL PRIMARY KEY,
+  pickup_id BIGINT NOT NULL UNIQUE,
+  registration_id BIGINT NOT NULL UNIQUE,
+  event_id BIGINT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('drawn','unable')),
+  file_key TEXT,
+  file_sha256 TEXT,
+  file_size BIGINT,
+  signer_name TEXT NOT NULL,
+  signer_is_third BIGINT NOT NULL DEFAULT 0,
+  signer_doc TEXT,
+  unable_reason TEXT,
+  term_text TEXT NOT NULL,
+  items_json TEXT NOT NULL,
+  operator_id BIGINT NOT NULL,
+  point_id BIGINT,
+  ip TEXT,
+  user_agent TEXT,
+  evidence_sha256 TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  CHECK ((kind = 'drawn' AND file_key IS NOT NULL AND file_sha256 IS NOT NULL) OR (kind = 'unable' AND COALESCE(unable_reason, '') <> ''))
+)`, // drawn: assinatura com o dedo (PNG em privateDir/assinaturas-kit) · unable: atleta não pôde assinar (motivo)
+  `CREATE INDEX kit_signatures_event ON kit_signatures(event_id)`,
+  `CREATE TABLE kit_acks (
+  id BIGSERIAL PRIMARY KEY,
+  pickup_id BIGINT NOT NULL UNIQUE,
+  registration_id BIGINT NOT NULL UNIQUE,
+  event_id BIGINT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','confirmed','contested')),
+  answered_at TEXT,
+  answered_by BIGINT,
+  ip TEXT,
+  user_agent TEXT,
+  contest_text TEXT,
+  ticket_id BIGINT,
+  sends BIGINT NOT NULL DEFAULT 0,
+  last_sent_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (${NOW})
+)`, // aceite do atleta no app; contestação abre chamado (support_tickets kind=event) para o organizador
+  `CREATE INDEX kit_acks_event ON kit_acks(event_id, status)`,
+  `CREATE TABLE kit_pickup_events (
+  id BIGSERIAL PRIMARY KEY,
+  pickup_id BIGINT NOT NULL,
+  registration_id BIGINT NOT NULL,
+  event_id BIGINT NOT NULL,
+  kind TEXT NOT NULL,
+  data TEXT NOT NULL DEFAULT '{}',
+  author_id BIGINT,
+  created_at TEXT NOT NULL DEFAULT (${NOW})
+)`, // histórico da retirada: delivered, ack_requested, ack_reminder, ack_confirmed, ack_contested, correction, donation
+  `CREATE INDEX kit_pickup_events_pickup ON kit_pickup_events(pickup_id, id)`,
+  `CREATE INDEX kit_pickup_events_event ON kit_pickup_events(event_id, id)`,
+  // Evidência imutável: assinatura e histórico não podem ser alterados nem apagados. Só a limpeza do prazo de
+  // guarda (src/lib/kitPickup.js purgeExpired) apaga, marcando a transação com app.kit_purge = 'on'.
+  `CREATE OR REPLACE FUNCTION kit_evidence_guard() RETURNS trigger LANGUAGE plpgsql AS $f$
+BEGIN
+  IF TG_OP = 'DELETE' AND current_setting('app.kit_purge', true) = 'on' THEN RETURN OLD; END IF;
+  RAISE EXCEPTION 'Registro da retirada do kit (%) não pode ser alterado nem apagado: registre uma correção no histórico.', TG_TABLE_NAME;
+END
+$f$`,
+  `CREATE TRIGGER kit_signatures_guard BEFORE UPDATE OR DELETE ON kit_signatures FOR EACH ROW EXECUTE FUNCTION kit_evidence_guard()`,
+  `CREATE TRIGGER kit_pickup_events_guard BEFORE UPDATE OR DELETE ON kit_pickup_events FOR EACH ROW EXECUTE FUNCTION kit_evidence_guard()`,
+],
+// 018 contagem anônima de visitas (src/lib/analytics.js). A tabela já existia em produção, criada na hora pelo
+// próprio módulo: por isso tudo aqui é "IF NOT EXISTS" e idêntico ao que ele criava (migra sem erro nos dois casos).
+[
+  `CREATE TABLE IF NOT EXISTS page_views (
+        id BIGSERIAL PRIMARY KEY,
+        day DATE NOT NULL,
+        ts TIMESTAMPTZ NOT NULL DEFAULT now(),
+        path TEXT NOT NULL,
+        area TEXT NOT NULL,
+        event_slug TEXT,
+        visitor TEXT NOT NULL,
+        ref_host TEXT,
+        device TEXT NOT NULL
+      )`,
+  'CREATE INDEX IF NOT EXISTS page_views_day ON page_views(day)',
+  'CREATE INDEX IF NOT EXISTS page_views_day_visitor ON page_views(day, visitor)',
+],
+// 019 mapas: ponto do local do evento e percurso por modalidade (link https e traçado do GPX já limpo:
+// só latitude, longitude e altitude; o arquivo enviado não é guardado)
+[
+  `ALTER TABLE events ADD COLUMN venue_lat DOUBLE PRECISION`,
+  `ALTER TABLE events ADD COLUMN venue_lng DOUBLE PRECISION`,
+  `ALTER TABLE events ADD CONSTRAINT events_venue_coords CHECK ((venue_lat IS NULL AND venue_lng IS NULL) OR (venue_lat BETWEEN -90 AND 90 AND venue_lng BETWEEN -180 AND 180))`,
+  `ALTER TABLE modalities ADD COLUMN route_url TEXT`, // https: Google My Maps, Strava, Komoot, Wikiloc, Garmin…
+  `CREATE TABLE modality_routes (
+  modality_id BIGINT PRIMARY KEY,
+  event_id BIGINT NOT NULL,
+  points TEXT NOT NULL,
+  point_count BIGINT NOT NULL CHECK (point_count BETWEEN 2 AND 1500),
+  distance_m DOUBLE PRECISION NOT NULL,
+  ascent_m DOUBLE PRECISION,
+  descent_m DOUBLE PRECISION,
+  updated_by BIGINT,
+  updated_at TEXT NOT NULL
+)`, // points: JSON [[lat, lng(, altitude)]…] simplificado; sem horário, frequência cardíaca, aparelho ou nome do arquivo
+  `CREATE INDEX modality_routes_event ON modality_routes(event_id)`,
+],
+// 020 revisão de ingressos e retirada do kit: e-mail do participante sempre em minúsculas (acesso pelo e-mail
+// confirmado), destinatário do envio do ingresso (limite por destinatário, guardado como hash), marca da
+// transferência de titularidade (quem fez a inscrição deixa de ver o ingresso), valor do lote pago (troca de
+// modalidade compara lote com lote, sem contar o kit) e papel de quem respondeu o aceite do kit
+[
+  `UPDATE registrations SET email=lower(email) WHERE email IS NOT NULL AND email <> lower(email)`,
+  `CREATE INDEX registrations_email_lower ON registrations(lower(email))`,
+  `ALTER TABLE ticket_sends ADD COLUMN to_hash TEXT`, // HMAC do e-mail de destino em minúsculas (não guarda o e-mail)
+  `CREATE INDEX ticket_sends_to ON ticket_sends(to_hash, created_at)`,
+  `ALTER TABLE registrations ADD COLUMN transferred_at TEXT`,
+  `ALTER TABLE registrations ADD COLUMN lot_price_cents BIGINT`, // valor do lote já pago (sem o adicional do kit e sem taxas)
+  `UPDATE registrations g SET lot_price_cents = GREATEST(0, g.price_cents - COALESCE((SELECT k.extra_price_cents FROM kits k WHERE k.id=g.kit_id), 0))`,
+  `ALTER TABLE kit_acks ADD COLUMN answered_role TEXT`, // participant (o próprio atleta) | buyer (quem fez a inscrição)
+  `ALTER TABLE kit_acks ADD CONSTRAINT kit_acks_answered_role CHECK (answered_role IS NULL OR answered_role IN ('participant','buyer'))`,
+  // visitas já contadas: o endereço guardado passa a ter marcadores no lugar de números e códigos (como o
+  // src/lib/analytics.js cleanPath grava daqui em diante), sem ligar a visita a um pedido, ingresso ou inscrição
+  String.raw`UPDATE page_views SET path = regexp_replace(path, '^/(k|pedido)/[^/]+', '/\1/:codigo') WHERE path ~ '^/(k|pedido)/[^/]+'`,
+  String.raw`UPDATE page_views SET path = regexp_replace(path, '/[0-9]+(?=/|$)', '/:id', 'g') WHERE path ~ '/[0-9]+(/|$)'`,
+  String.raw`UPDATE page_views SET path = regexp_replace(path, '/(?=[A-Za-z0-9_-]*[0-9])(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{16,}(?=/|$)', '/:codigo', 'g') WHERE path ~ '^/(minha-conta|organizador|contexto)/'`,
+],
 ];
 
 let pool = null;
@@ -1040,4 +1189,6 @@ async function dropTestDatabase() {
   await admin.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
   await admin.end();
 }
-module.exports = { open, one, all, run, tx, detached, setting, setSetting, close, dropTestDatabase, migrationsCount: migrations.length };
+/** Comandos de uma migração (para conferir nos testes que ela pode rodar de novo sem erro). */
+const migrationStatements = (version) => (migrations[version - 1] ? [...migrations[version - 1]] : null);
+module.exports = { open, one, all, run, tx, detached, setting, setSetting, close, dropTestDatabase, migrationsCount: migrations.length, migrationStatements };

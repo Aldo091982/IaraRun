@@ -66,7 +66,7 @@ form.inline { display: inline; }
 .card.narrow { max-width: 520px; margin: 24px auto; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
 .cols { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 18px; }
-@media (max-width: 860px) { .cols { grid-template-columns: 1fr; } }
+@media (max-width: 860px) { .cols { grid-template-columns: minmax(0, 1fr); } } /* minmax(0,…): tabelas largas rolam dentro do quadro, não a página */
 .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0 14px; align-items: end; }
 .section-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
 
@@ -881,3 +881,178 @@ body::after { right:0; background:
 .campaign-review { border:1px solid var(--line); border-radius:10px; padding:12px 14px; margin:0 0 14px; }
 .campaign-review h3 { margin:0 0 4px; display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
 @media (max-width:640px) { .campaign-filters { margin-left:8px; } .campaign-summary { grid-template-columns:1fr; } }
+/* Inscrição por doação de alimento */
+.donation-tag { display:inline-flex; align-items:center; gap:6px; margin:4px 0 8px; padding:4px 10px; border-radius:999px; background:var(--warn-bg); color:var(--warn); font-size:.85rem; font-weight:700; }
+.event-body .donation-tag { margin:6px 0 0; }
+.donation-ack { border:1px solid var(--line); border-left:4px solid var(--warn); border-radius:10px; padding:10px 14px; margin:0 0 14px; }
+/* Meus ingressos */
+.ticket-card h3 { margin:0 0 4px; }
+.ticket-card.is-past { opacity:.85; }
+.ticket { max-width:560px; margin:0 auto 18px; background:#fff; color:#111; border:2px solid #111; border-radius:16px; overflow:hidden; }
+.ticket-head { background:#0b0b0b; color:#fff; padding:16px 20px; }
+.ticket-head h1 { margin:4px 0; font-size:1.45rem; line-height:1.25; color:#fff; overflow-wrap:anywhere; }
+.ticket-head p { margin:2px 0; color:#e6e6e6; }
+.ticket-brand { font-size:.8rem; letter-spacing:.06em; text-transform:uppercase; color:#9fe3e3; font-weight:700; }
+.ticket-qr { background:#fff; padding:16px 16px 4px; text-align:center; }
+.ticket-qr svg { display:block; width:min(100%, 340px); height:auto; margin:0 auto; background:#fff; }
+.ticket-qr-hint { text-align:center; margin:0 16px 12px; color:#333; font-size:.9rem; }
+.ticket-data { margin:0; padding:4px 20px 12px; display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:10px 16px; border-top:1px dashed #999; }
+.ticket-data > div { min-width:0; }
+.ticket-data dt { font-size:.78rem; text-transform:uppercase; letter-spacing:.04em; color:#555; margin-top:8px; }
+.ticket-data dd { margin:2px 0 0; overflow-wrap:anywhere; }
+.ticket-data a { color:#0b5f5f; }
+.ticket-bib { font-size:1.4rem; font-weight:800; }
+.ticket-donation { grid-column:1 / -1; background:#fff4dc; border-radius:8px; padding:4px 10px 8px; }
+.ticket-pickup { padding:4px 20px 18px; border-top:1px dashed #999; }
+.ticket-pickup h2 { font-size:1.05rem; margin:12px 0 6px; color:#111; }
+.ticket-pickup .muted { color:#555; }
+.ticket-actions { max-width:560px; margin:0 auto 18px; }
+.ticket-buttons { display:flex; flex-wrap:wrap; gap:8px; }
+.ticket-send { margin-top:14px; border-top:1px solid var(--line); padding-top:12px; }
+.ticket-png-preview { display:block; max-width:min(100%, 360px); height:auto; margin:10px 0 0; border:1px solid var(--line); border-radius:8px; }
+.offline-note { max-width:560px; margin-left:auto; margin-right:auto; }
+.offline-box p .btn { margin-top:4px; }
+@media (max-width:480px) { .ticket-head h1 { font-size:1.25rem; } .ticket-data { padding:4px 14px 10px; } .ticket-pickup { padding:4px 14px 14px; } }
+@media print {
+  .ticket-page > :not(.ticket), main > .alert, .install-banner, .ios-sheet { display:none !important; }
+  .ticket { border:2px solid #000; box-shadow:none; max-width:none; break-inside:avoid; }
+  .ticket-head { -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+  .ticket-qr svg { width:7cm; }
+  /* o ingresso cabe numa folha (A4 ou Carta): margens menores, textos compactos e o texto de retirada pequeno */
+  .ticket-head { padding:8px 14px; } .ticket-head h1 { font-size:15pt; margin:2px 0; } .ticket-head p { font-size:9.5pt; }
+  .ticket-qr { padding:8px 8px 0; } .ticket-qr-hint { margin:0 12px 6px; font-size:9pt; }
+  .ticket-data { padding:2px 14px 6px; gap:4px 12px; font-size:10pt; } .ticket-data dt { margin-top:4px; font-size:7.5pt; } .ticket-bib { font-size:14pt; }
+  .ticket-pickup { padding:2px 14px 8px; font-size:9.5pt; } .ticket-pickup h2 { margin:6px 0 2px; font-size:11pt; } .ticket-pickup .prose, .ticket-pickup .prose p { font-size:8.5pt; margin:2px 0; }
+}
+@page { margin:10mm; }
+/* Retirada do kit: leitor de QR Code (scanner.js), assinatura (assinatura.js), comprovante e aceite */
+.btn-xl { min-height:56px; font-size:1.12rem; }
+.scanner-launch { margin:12px 0 16px; }
+html.scanner-open, html.scanner-open body { overflow:hidden; }
+.scanner { position:fixed; inset:0; z-index:60; background:#0b0b0b; color:#fff; display:flex; flex-direction:column; overflow-y:auto; -webkit-overflow-scrolling:touch; padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+.scanner[hidden] { display:none; }
+.scanner-bar { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px 16px; }
+.scanner-bar h2 { margin:0; font-size:1.1rem; color:#fff; }
+.scanner .btn-ghost { color:#fff; border-color:rgba(255,255,255,.55); background:transparent; }
+.scanner-view { position:relative; flex:0 0 auto; height:min(50vh, 420px); background:#000; overflow:hidden; }
+.scanner-view video { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+.scanner-frame { position:absolute; left:50%; top:50%; width:min(62vw, 260px); height:min(62vw, 260px); transform:translate(-50%, -50%); border:3px solid rgba(255,255,255,.92); border-radius:18px; box-shadow:0 0 0 100vmax rgba(0,0,0,.35); pointer-events:none; }
+.scanner-tools { display:flex; flex-wrap:wrap; gap:8px; justify-content:center; padding:10px 16px 0; }
+.scanner-msg { margin:10px 16px; text-align:center; font-weight:600; overflow-wrap:anywhere; }
+.scanner-result { padding:0 16px 24px; }
+.scan-card { background:#fff; color:#111; border-radius:14px; padding:14px 16px; border-left:10px solid #666; }
+.scan-card.tone-ok { background:#e2f4ea; border-color:#157347; }
+.scan-card.tone-warn { background:#fff2d6; border-color:#b26b00; }
+.scan-card.tone-danger { background:#fde8e6; border-color:#b42318; }
+.scan-card h3 { margin:0 0 6px; font-size:1.3rem; line-height:1.25; color:#111; overflow-wrap:anywhere; }
+.scan-card p { color:#222; }
+.scan-name { font-size:1.1rem; font-weight:700; margin:4px 0 8px; overflow-wrap:anywhere; }
+.scan-data { display:grid; grid-template-columns:repeat(auto-fit, minmax(140px, 1fr)); gap:6px 14px; margin:0 0 10px; }
+.scan-data dt { font-size:.75rem; text-transform:uppercase; letter-spacing:.04em; color:#444; }
+.scan-data dd { margin:0; overflow-wrap:anywhere; }
+.scan-actions { display:flex; flex-direction:column; gap:8px; margin-top:8px; }
+.scan-card .btn-ghost { color:#0b5f4a; border-color:#8a9a92; background:#fff; }
+.scan-card input { background:#fff; color:#111; }
+.scan-card label { color:#111; }
+.scan-error { color:#b42318; font-weight:700; margin:8px 0 0; }
+.handover-summary { border:2px solid var(--line); border-radius:var(--radius); padding:12px 14px; margin:8px 0 14px; }
+.handover-summary h3 { margin:0 0 4px; overflow-wrap:anywhere; }
+.handover-summary h4 { margin:10px 0 2px; }
+.handover-items { margin:4px 0 8px; padding-left:20px; }
+.third-box .third-fields { margin-top:6px; }
+.signature-block { margin:6px 0; }
+.signature-pad { border:2px dashed var(--line); border-radius:12px; background:#fff; padding:6px; }
+.signature-pad canvas { display:block; width:100%; height:220px; touch-action:none; background:#fff; border-radius:8px; cursor:crosshair; -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; }
+.signature-tools { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:6px 2px 0; flex-wrap:wrap; }
+.signature-tools .hint { color:#555; }
+.unable-box { margin-top:12px; border:1px solid var(--line); border-radius:10px; padding:4px 12px 8px; }
+.unable-box summary { min-height:44px; display:flex; align-items:center; cursor:pointer; font-weight:600; }
+.receipt { max-width:720px; margin-left:auto; margin-right:auto; }
+.receipt-head h1 { margin:0; }
+.receipt-brand { margin:0; font-size:.8rem; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); font-weight:700; }
+.receipt-data { display:grid; grid-template-columns:repeat(auto-fit, minmax(140px, 1fr)); gap:8px 18px; margin:12px 0; }
+.receipt-data > div, .receipt-hash > div { min-width:0; }
+.receipt-data dt, .receipt-hash dt { font-size:.78rem; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); }
+.receipt-data dd, .receipt-hash dd { margin:2px 0 8px; overflow-wrap:anywhere; }
+.receipt-hash code { overflow-wrap:anywhere; word-break:break-all; font-size:.85rem; }
+.receipt-items { padding-left:20px; }
+.sig-figure { margin:8px 0; }
+.sig-img { display:block; max-width:100%; height:auto; background:#fff; border:1px solid var(--line); border-radius:8px; }
+.receipt-actions { border-top:1px solid var(--line); margin-top:16px; padding-top:8px; }
+.receipt-actions form { margin:8px 0; }
+.ack-box { border:2px solid var(--warn); background:var(--warn-bg); color:var(--text); border-radius:12px; padding:12px 14px; margin:12px 0; }
+.ack-box h2, .ack-box h3 { margin:0 0 6px; }
+.ack-box form { margin:8px 0; }
+.ticket .ack-box { background:#fff4dc; color:#111; border-color:#b26b00; }
+.ticket .ack-box h3 { color:#111; }
+.pre-line { white-space:pre-line; }
+.choice-list .choice { display:flex; gap:10px; align-items:flex-start; padding:10px 12px; border:1px solid var(--line); border-radius:10px; margin:6px 0; min-height:44px; cursor:pointer; }
+.choice-list .choice input { width:auto; min-height:0; margin-top:4px; flex:0 0 auto; }
+.choice-list .choice span { display:flex; flex-direction:column; gap:2px; }
+.choice-list .choice small { color:var(--muted); }
+.choice-list .choice:has(input:checked) { border-color:var(--primary); background:var(--primary-soft); }
+@media print {
+  body:has(.receipt-page) main > :not(.receipt-page), .receipt-page > :not(.receipt), body:has(.receipt-page) .topbar, body:has(.receipt-page) .footer { display:none !important; }
+  .receipt { border:1px solid #000; box-shadow:none; max-width:none; }
+}
+
+/* ---------- Mapas do local e do percurso (public/js/mapa.js) ---------- */
+.default-submit { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; border:0; padding:0; margin:-1px; }
+.map-picker .map-picker-actions, .directions, .route-links { display:flex; flex-wrap:wrap; gap:8px; margin:8px 0; }
+.map-status { margin:6px 0; overflow-wrap:anywhere; }
+/* isolation: os painéis do Leaflet (z-index 400+) ficam dentro do mapa e não passam por cima do topo fixo */
+.map-canvas { position:relative; z-index:0; isolation:isolate; width:100%; height:320px; margin:10px 0; border:1px solid var(--line); border-radius:10px; overflow:hidden; background:var(--surface-2); }
+@media (max-width:560px) { .map-canvas { height:260px; } }
+.map-canvas .leaflet-control-attribution { font-size:.72rem; }
+/* o leaflet.css vem depois: o seletor precisa ser mais específico que .leaflet-touch .leaflet-bar a (30 px) */
+.map-canvas.leaflet-container .leaflet-bar a { width:44px; height:44px; line-height:44px; font-size:22px; }
+.map-note { margin:4px 0 0; }
+.place-card { border:1px solid var(--line); border-radius:12px; padding:12px 14px; margin:0 0 14px; background:var(--surface-2); }
+.place-head { display:flex; gap:10px; align-items:flex-start; }
+.place-head h3 { margin:0 0 2px; font-size:1.02rem; }
+.place-head p { margin:0; overflow-wrap:anywhere; }
+.place-pin { font-size:1.4rem; line-height:1; }
+.directions-title { margin:10px 0 0; font-weight:700; font-size:.9rem; }
+.directions .btn, .route-links .btn { flex:1 1 auto; }
+.mod-item { padding:8px 0; border-top:1px solid var(--line); }
+.mod-item:first-of-type { border-top:0; }
+.mod-item > p { margin:4px 0; }
+.mod-route { margin:4px 0 6px; }
+.mod-route > p { margin:4px 0; }
+.map-pin { background:none; border:0; }
+.map-pin span { display:flex; align-items:center; justify-content:center; width:32px; height:32px; border-radius:50%; border:3px solid #fff; box-shadow:0 1px 5px rgba(0,0,0,.45); background:#0b6b4f; color:#fff; font:800 .72rem/1 Montserrat, system-ui, sans-serif; box-sizing:border-box; }
+.map-pin-venue span { background:#e4572e; }
+.map-pin-start span { background:#138a4b; }
+.map-pin-end span { background:#111; }
+.hero-link { color:#fff; text-decoration:underline; text-underline-offset:3px; font-weight:600; }
+.route-admin .route-form h3 { margin:0 0 4px; }
+
+/* ---------- Revisão: ingresso sem internet, leitor, retirada e comprovante ---------- */
+/* cópia do ingresso salva no aparelho (public/sw.js marca o <body>): esconde o que precisa de internet */
+.offline-only { display:none; }
+[data-offline-copy] .offline-only { display:block; }
+[data-offline-copy] [data-online-only] { display:none !important; }
+/* leitor: com um resultado na tela, a câmera fica menor para o cartão e o botão principal caberem sem rolar */
+.scanner.has-result .scanner-view { height:min(26vh, 200px); }
+.scanner.has-result .scanner-frame { width:min(34vw, 140px); height:min(34vw, 140px); }
+.scanner.no-camera .scanner-view { display:none; }
+.scan-card h3:focus { outline:3px solid #111; outline-offset:2px; }
+/* alvos de toque de 44 px nas telas da equipe */
+.scan-card summary, .op-card summary { min-height:44px; display:flex; align-items:center; cursor:pointer; font-weight:600; }
+.scan-card .field-check label, .op-card .field-check label, .kit-handover .field-check label { min-height:44px; display:flex; align-items:center; cursor:pointer; }
+.scan-card .field-check input[type=checkbox], .op-card .field-check input[type=checkbox], .kit-handover .field-check input[type=checkbox] { width:28px; height:28px; margin-top:8px; }
+/* prévia do termo da assinatura */
+.term-preview { margin:8px 0; }
+.term-text { margin:4px 0 0; padding:10px 12px; border-left:4px solid var(--line); background:var(--surface-2); overflow-wrap:anywhere; }
+/* lista de retiradas: o nome leva ao comprovante (ação principal, na primeira coluna) */
+.row-main { display:inline-flex; align-items:center; min-height:44px; font-weight:700; overflow-wrap:anywhere; }
+/* histórico do comprovante: lista empilhada (cabe no celular) */
+.receipt-history { list-style:none; margin:8px 0; padding:0; }
+.receipt-history li { border-top:1px solid var(--line); padding:8px 0; }
+.receipt-history li:first-child { border-top:0; }
+.receipt-history p { margin:2px 0; overflow-wrap:anywhere; }
+.rh-meta { color:var(--muted); font-size:.9rem; }
+.receipt-seals { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+.receipt-tech summary { min-height:44px; display:flex; align-items:center; cursor:pointer; color:var(--muted); }
+.legal-changes h2 { margin-top:0; font-size:1.05rem; }
+.legal-changes ul { margin:6px 0 0; padding-left:20px; }

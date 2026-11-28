@@ -63,7 +63,16 @@ async function audit(req, action, { entity, entityId, orgId, detail, userId } = 
 // Documentos legais versionados. Os textos são modelos de demonstração e precisam de revisão jurídica.
 const LEGAL = {
   terms: { title: 'Termos de Uso', version: '2026-11-01' },
-  privacy: { title: 'Política de Privacidade', version: '2026-11-01' },
+  // Nova versão: quem já aceitou vê o resumo do que mudou no topo da política; o registro de aceite aponta para a versão
+  privacy: {
+    title: 'Política de Privacidade', version: '2026-11-28', updatedLabel: 'Atualizada em 28/11/2026: o que mudou',
+    changes: [
+      'Ingressos no celular: uma cópia dos ingressos das próximas provas fica guardada no aparelho para abrir sem internet, e quem fez a inscrição pode enviar o ingresso ao e-mail do participante.',
+      'Retirada do kit: assinatura na tela do aparelho da equipe e confirmação do recebimento pelo app, com o que é guardado como comprovante e por quanto tempo.',
+      'Mapas do local e do percurso: só carregam quando você toca em "Mostrar mapa" ou "Ver percurso".',
+      'Contagem de visitas: como funciona a estatística própria, sem cookies, e o que não é gravado.',
+    ],
+  },
   organizer: { title: 'Termos do Organizador', version: '2026-11-01' },
 };
 async function recordConsent(req, userId, key, context) {

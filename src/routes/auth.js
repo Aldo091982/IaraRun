@@ -83,7 +83,14 @@ r.post('/entrar', async (req, res) => {
   await audit(req, 'user.login', { userId: u.id });
   res.redirect(303, safeBack(req.body.volta, '/minha-conta'));
 });
-r.post('/sair', async (req, res) => { if (req.session) await db.run('DELETE FROM sessions WHERE id=?', req.session.id); res.clearCookie('sid', { path: '/' }); res.redirect(303, '/'); });
+r.post('/sair', async (req, res) => {
+  if (req.session) await db.run('DELETE FROM sessions WHERE id=?', req.session.id);
+  res.clearCookie('sid', { path: '/' });
+  // Páginas privadas no cache HTTP do navegador são descartadas; os ingressos salvos para uso sem internet
+  // (Cache Storage "ingressos-v1") são apagados pelo script da página seguinte, que não tem mais conta (public/js/app.js)
+  res.set('Clear-Site-Data', '"cache"');
+  res.redirect(303, '/');
+});
 
 r.get('/confirmar-email', async (req, res) => {
   const uid = await consumeToken(String(req.query.t || ''), 'verify');
@@ -154,14 +161,58 @@ function privacyAi() {
   </ul>
   <p>${on.length ? `Ativadas no momento: ${on.map((f) => ai.FEATURES[f].label.toLowerCase()).join(', ')}${used.length ? ` (fornecedores: ${used.join(', ')})` : ''}.` : 'No momento nenhuma função de IA está ativada.'} Para dúvidas ou para se opor a esse tratamento, use os canais de atendimento informados nesta política.</p>`;
 }
+/** Política de Privacidade: ingressos (cópia no aparelho, envio ao participante) e inscrição por doação. */
+function privacyTickets() {
+  return html`<h2>Ingressos e inscrições por doação</h2>
+  <ul>
+    <li><strong>Ingresso no celular:</strong> a página de cada ingresso mostra o nome do participante, o CPF mascarado (só alguns dígitos), o número de peito, a modalidade, o kit, o evento e o QR Code de retirada do kit. Ela é vista apenas pelo participante, por quem fez a inscrição e pela equipe autorizada do evento. O QR Code leva a um código aleatório, sem dados pessoais.</li>
+    <li><strong>Uso sem internet:</strong> ao abrir "Meus ingressos" com internet, uma cópia das páginas dos ingressos das próximas provas fica guardada no próprio aparelho (no navegador ou no app instalado) para abrir sem conexão no dia do evento. Nenhuma outra página da sua conta é guardada. A cópia é apagada quando você sai da conta ou entra com outra conta no mesmo aparelho, e é substituída a cada nova visita com internet.</li>
+    <li><strong>Envio do ingresso ao participante:</strong> quem inscreveu outra pessoa pode enviar o ingresso, com um resumo da inscrição e o link, ao e-mail informado para essa pessoa. Para ver o QR Code, ela entra na plataforma com esse e-mail confirmado. Cada envio fica registrado, com limite diário, e o e-mail não é usado para divulgação.</li>
+    <li><strong>Inscrição por doação de alimento:</strong> guardamos na inscrição o item combinado (ex.: 1 kg de alimento não perecível) para a conferência na retirada do kit, pela equipe do evento.</li>
+  </ul>`;
+}
+/** Política de Privacidade: retirada do kit, assinatura na tela, aceite no app e leitor de QR Code da equipe. */
+function privacyKit() {
+  const years = Math.round(require('../lib/kitPickup').RETENTION_DAYS / 365);
+  return html`<h2>Retirada do kit e assinatura eletrônica</h2>
+  <ul>
+    <li><strong>O que registramos na entrega do kit:</strong> data e hora, a pessoa da equipe que entregou, o ponto de retirada, os itens entregues (kit, tamanho da camiseta, produtos extras e, na inscrição por doação, se o alimento foi recebido) e, quando o kit é retirado por outra pessoa, o nome e o documento dela. Também guardamos o IP e o navegador do aparelho usado pela equipe.</li>
+    <li><strong>Assinatura na hora:</strong> quando o organizador do evento escolhe esse modo, quem retira assina com o dedo na tela do aparelho da equipe. Guardamos a imagem da assinatura, o nome de quem assinou, o texto do termo aceito ("Confirmo que recebi os itens acima") e um código SHA-256 que permite verificar que a imagem e o registro não foram alterados. É uma assinatura eletrônica simples (Lei 14.063/2020). Se o atleta não puder assinar, a equipe registra o motivo.</li>
+    <li><strong>Aceite no app:</strong> quando o evento usa esse modo, você recebe um e-mail e um aviso no ingresso para confirmar que recebeu o kit ou para avisar que faltou algo ou veio errado. Quem responde é o próprio atleta; quem fez a inscrição só responde quando o atleta não tem conta própria no site, e o comprovante mostra quem respondeu e em que papel. Guardamos a resposta, a data e a hora, o IP e o navegador de quem respondeu e, no aviso de problema, a sua descrição, que é enviada à organização do evento como um chamado de atendimento.</li>
+    <li><strong>Finalidade:</strong> comprovar a entrega do kit e resolver contestações (execução do contrato de inscrição e exercício regular de direitos, LGPD art. 7º, V e VI).</li>
+    <li><strong>Quem acessa:</strong> a equipe autorizada da organização do evento (com função de kits ou de inscritos) e o próprio atleta, além de quem fez a inscrição, no comprovante de retirada. A imagem da assinatura fica em área privada, fora das pastas públicas do site, e cada visualização fica registrada.</li>
+    <li><strong>Sem alterações:</strong> a assinatura e o histórico não são alterados nem apagados pelas telas; correções viram novos registros no histórico da retirada.</li>
+    <li><strong>Prazo de guarda:</strong> ${years} anos após a data do evento. Depois disso, a imagem da assinatura, o histórico, as respostas do aceite, o IP, o navegador e o nome e o documento de quem retirou por outra pessoa são apagados automaticamente; fica só o registro de que o kit foi entregue, para a contagem do evento.</li>
+    <li><strong>Leitor de QR Code da equipe:</strong> a câmera é usada só no aparelho da equipe para ler o código do ingresso. Nenhuma imagem da câmera é enviada ao servidor: apenas o código lido é consultado.</li>
+  </ul>`;
+}
+/** Política de Privacidade: contagem anônima de visitas (src/lib/analytics.js) e mapas (src/lib/maps.js). */
+function privacyVisitsMaps() {
+  return html`<h2>Contagem de visitas ao site</h2>
+  <ul>
+    <li><strong>Sem cookies e sem identificar você:</strong> contamos as visitas às páginas com uma estatística própria, sem cookies e sem serviços de terceiros. Para cada página vista guardamos a data, o endereço da página (por exemplo, a página de um evento; nas áreas da conta e do organizador, e nos links de pedido e de ingresso, os números e códigos do endereço são trocados por marcadores, então a visita não fica ligada a uma inscrição, um pedido ou um ingresso), a área do site, o tipo de aparelho (celular ou computador), o site de onde a pessoa veio (só o domínio, como "instagram.com") e um código de visitante.</li>
+    <li><strong>Código de visitante anônimo:</strong> o código é calculado no servidor a partir do IP e do navegador, misturados com uma chave secreta guardada só no servidor e diferente a cada dia (função de mão única). O código sozinho não permite descobrir o IP, muda de um dia para o outro e não permite seguir a mesma pessoa em dias diferentes. O IP e o navegador não são gravados.</li>
+    <li><strong>O que não entra na contagem:</strong> robôs conhecidos (buscadores, prévias de link de redes sociais e aplicativos de mensagem, monitoramento), as páginas baixadas em segundo plano pelo app (como os ingressos guardados para uso sem internet), as áreas técnicas e a administração da plataforma.</li>
+    <li><strong>Para que serve e por quanto tempo:</strong> só para estatísticas agregadas (total de visitas e visitantes por dia, páginas e eventos mais vistos, origem das visitas e tipo de aparelho), vistas pela administração da plataforma. Os registros são apagados automaticamente depois de 400 dias.</li>
+    <li>Ferramentas de terceiros de medição de audiência (como Google Analytics) só são carregadas se você aceitar todos os cookies no aviso de cookies.</li>
+  </ul>
+  <h2>Mapas do local e do percurso</h2>
+  <ul>
+    <li><strong>Mapa só quando você pede:</strong> na página do evento, o mapa do local e o traçado do percurso só são carregados quando você toca em "Mostrar mapa" ou "Ver percurso". Antes disso, a página não faz nenhuma requisição a serviços de mapa. Ao tocar, o seu navegador baixa as imagens do mapa (blocos) dos servidores do OpenStreetMap, que recebem o seu IP e o navegador, como em qualquer site, conforme a política de privacidade da Fundação OpenStreetMap.</li>
+    <li><strong>"Como chegar":</strong> os botões do Google Maps, do Waze e do Apple Mapas abrem o aplicativo ou o site escolhido com o endereço ou as coordenadas do local do evento. A partir daí vale a política de privacidade do serviço escolhido.</li>
+    <li><strong>Localização do endereço:</strong> quando o organizador usa "Localizar o endereço no mapa", o servidor da plataforma envia ao serviço de busca de endereços do OpenStreetMap (Nominatim) apenas o endereço, a cidade e a UF do evento. Nenhum dado de pessoas é enviado.</li>
+    <li><strong>Arquivo GPX do percurso:</strong> do arquivo enviado pelo organizador guardamos só o traçado (latitude, longitude e altitude), simplificado. Horários, frequência cardíaca, cadência, nome do aparelho, nome do arquivo e outros dados pessoais gravados por relógios e aplicativos são descartados na hora e o arquivo original não é guardado. O GPX que pode ser baixado na página do evento é gerado a partir desse traçado limpo.</li>
+  </ul>`;
+}
 r.get('/legal/:key', (req, res, next) => {
   const d = LEGAL[req.params.key];
   if (!d) return next();
   res.page({ title: d.title, body: html`<article class="card prose"><h1>${d.title}</h1><p class="muted">Versão ${d.version}</p>
+  ${d.changes?.length ? html`<section class="alert alert-info legal-changes" aria-labelledby="legal-changes"><h2 id="legal-changes">${d.updatedLabel || 'O que mudou nesta versão'}</h2><ul>${d.changes.map((c) => html`<li>${c}</li>`)}</ul></section>` : ''}
   <div class="alert alert-warn">Texto-modelo de demonstração. Deve ser substituído por versão revisada juridicamente antes da produção.</div>
   <p>Este documento descreve as regras de uso da plataforma, as responsabilidades de atletas e organizadores, e o tratamento de dados pessoais conforme a LGPD (Lei 13.709/2018): finalidade, base legal, compartilhamento com organizadores dos eventos em que você se inscreve, prazos de retenção e canais para exercício de direitos.</p>
   <p>Documentos de identidade enviados por organizadores são armazenados em área privada, com acesso restrito à equipe de verificação e registro de cada consulta.</p>
-  ${req.params.key === 'privacy' ? privacyAi() : ''}</article>` });
+  ${req.params.key === 'privacy' ? privacyAi() : ''}${req.params.key === 'privacy' ? privacyTickets() : ''}${req.params.key === 'privacy' ? privacyKit() : ''}${req.params.key === 'privacy' ? privacyVisitsMaps() : ''}</article>` });
 });
 /* ===================== Entrar / criar conta com o Google =====================
  * OpenID Connect com fluxo de código + PKCE (https://developers.google.com/identity/openid-connect/openid-connect).

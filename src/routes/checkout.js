@@ -11,6 +11,7 @@ const payments = require('../lib/payments');
 const { requireUser } = require('../lib/guards');
 const { loadPublicEvent } = require('./public');
 const { csrf, field, badge, table, tip, errorsBox, empty } = require('../views/layout');
+const lotsLib = require('../lib/lots');
 
 const r = express.Router();
 const ORDER_STATUS = { pending: ['Aguardando pagamento', 'warn'], paid: ['Pago e confirmado', 'ok'], free: ['Confirmado (gratuito)', 'ok'], expired: ['Reserva expirada', 'muted'], cancelled: ['Cancelado', 'muted'], refunded: ['Reembolsado', 'muted'], partially_refunded: ['Parcialmente reembolsado', 'info'], exception: ['Em análise (exceção de pagamento)', 'danger'] };
@@ -30,9 +31,9 @@ async function participantBlock(ev, i, user, v = {}) {
   return html`<fieldset class="card participant"><legend>Participante ${i + 1}</legend>
   ${i === 0 ? html`<input type="hidden" name="${p('self')}" value="1"><p class="muted">Participante 1 é você (dados do seu perfil). <a href="/minha-conta/perfil">Atualizar perfil</a></p>` : ''}
   <div class="row">${field(p('name'), 'Nome completo', { value: val.name, required: true, id: `p${i}-name` })}${field(p('cpf'), 'CPF', { value: val.cpf, required: true, id: `p${i}-cpf`, attrs: 'inputmode="numeric" data-mask="cpf"' })}</div>
-  <div class="row">${field(p('birth_date'), 'Data de nascimento', { type: 'date', value: val.birth_date, required: true, id: `p${i}-birth`, attrs: `data-minor-target="p${i}-guardian"` })}${field(p('gender'), 'Sexo (para categoria)', { value: val.gender, options: [['', 'Selecione'], ['F', 'Feminino'], ['M', 'Masculino']], required: true, id: `p${i}-g` })}${field(p('email'), 'E-mail do participante', { type: 'email', value: val.email, id: `p${i}-email` })}</div>
+  <div class="row">${field(p('birth_date'), 'Data de nascimento', { type: 'date', value: val.birth_date, required: true, id: `p${i}-birth`, attrs: `data-minor-target="p${i}-guardian"` })}${field(p('gender'), 'Sexo (para categoria)', { value: val.gender, options: [['', 'Selecione'], ['F', 'Feminino'], ['M', 'Masculino']], required: true, id: `p${i}-g` })}${field(p('email'), 'E-mail do participante', { type: 'email', value: val.email, id: `p${i}-email`, hint: i > 0 ? 'Opcional. Com ele, você pode enviar o ingresso (QR Code de retirada do kit) para essa pessoa.' : undefined })}</div>
   <div id="p${i}-guardian" class="guardian"><p class="muted">Menor de 18 anos na data da prova: informe o responsável legal, que autoriza a participação.</p><div class="row">${field(p('guardian_name'), 'Nome do responsável', { value: val.guardian_name, id: `p${i}-gn` })}${field(p('guardian_cpf'), 'CPF do responsável', { value: val.guardian_cpf, id: `p${i}-gc` })}</div></div>
-  <div class="row">${field(p('modality_id'), 'Modalidade / distância', { value: val.modality_id, required: true, id: `p${i}-mod`, options: [['', 'Selecione'], ...await Promise.all(mods.map(async (m) => { const l = await currentLot(ev.id, m.id); const full = (m.capacity != null && await counts.modality(m.id) >= m.capacity) || !l; return [m.id, `${m.name} — ${full ? 'indisponível' : `${l.name}: ${l.price_cents ? brl(l.price_cents) : 'gratuito'}`}`]; }))] })}
+  <div class="row">${field(p('modality_id'), 'Modalidade / distância', { value: val.modality_id, required: true, id: `p${i}-mod`, options: [['', 'Selecione'], ...await Promise.all(mods.map(async (m) => { const l = await currentLot(ev.id, m.id); const full = (m.capacity != null && await counts.modality(m.id) >= m.capacity) || !l; return [m.id, `${m.name} — ${full ? 'indisponível' : `${l.name}: ${lotsLib.optionLabel(l)}`}`]; }))] })}
   ${kits.length ? field(p('kit_id'), 'Kit', { value: val.kit_id, required: true, id: `p${i}-kit`, options: [['', 'Selecione'], ...kits.map((k) => [k.id, `${k.name}${k.extra_price_cents ? ` (+ ${brl(k.extra_price_cents)})` : ''}${k.soldOut ? ' (esgotado)' : ''}`])] }) : ''}
   ${kits.some((k) => k.has_shirt) ? field(p('kit_size'), 'Tamanho da camiseta', { value: val.kit_size, id: `p${i}-size`, options: [['', 'Selecione'], ...[...new Set(sizeRows.filter((s) => sizeOk.has(`${s.kit_id}|${s.size}`)).map((s) => s.size))]] }) : ''}</div>
   ${field(p('team_name'), 'Equipe ou assessoria (opcional)', { value: val.team_name, id: `p${i}-team` })}
@@ -52,8 +53,19 @@ r.get('/e/:slug/inscricao', requireUser, async (req, res) => {
   const coupon = typeof req.query.cupom === 'string' ? req.query.cupom.trim().slice(0, 40) : '';
   res.page({ title: `Inscrição — ${ev.name}`, ...require('../lib/share').eventMeta(ev, `/e/${ev.slug}/inscricao`), body: await inscricaoForm(req, ev, n, { coupon }) });
 });
-async function inscricaoForm(req, ev, n, { values = [], extrasV = {}, errors = [], coupon = '' } = {}) {
+/** Modalidades cujo lote vigente é por doação de alimento: [{ modality, item }]. */
+async function donationLots(ev) {
+  const out = [];
+  for (const m of await db.all('SELECT * FROM modalities WHERE event_id=? ORDER BY sort,id', ev.id)) {
+    const l = await currentLot(ev.id, m.id);
+    if (lotsLib.isDonation(l)) out.push({ modality: m.name, item: l.donation_item });
+  }
+  return out;
+}
+async function inscricaoForm(req, ev, n, { values = [], extrasV = {}, errors = [], coupon = '', donationAck = false } = {}) {
   const variants = await db.all('SELECT v.*, p.name, p.price_cents FROM product_variants v JOIN products p ON p.id=v.product_id WHERE p.event_id=? AND p.active=1', ev.id);
+  const donations = await donationLots(ev);
+  const items = [...new Set(donations.map((d) => d.item))];
   return html`<section><p><a href="/e/${ev.slug}">← ${ev.name}</a></p><h1>Inscrição</h1><p>${fmtDate(ev.start_utc, ev.timezone)} · ${ev.city}/${ev.state}</p>
   ${errorsBox(errors)}
   <p>Inscrições neste pedido: ${[1, 2, 3, 4, 5].map((k) => (k === n ? html`<strong>${k}</strong> ` : html`<a href="?n=${k}${coupon ? `&cupom=${encodeURIComponent(coupon)}` : ''}">${k}</a> `))} ${tip('Inscrições em grupo: adicione vários participantes no mesmo pedido. Cupons de grupo exigem um mínimo de inscrições.')}</p>
@@ -61,6 +73,8 @@ async function inscricaoForm(req, ev, n, { values = [], extrasV = {}, errors = [
   ${await Promise.all(Array.from({ length: n }, (_, i) => participantBlock(ev, i, req.user, values[i] || {})))}
   ${variants.length ? html`<fieldset class="card"><legend>Produtos extras (opcional)</legend><p class="muted">Itens adicionais com retirada junto ao kit. Não geram nova inscrição.</p>${await Promise.all(variants.map(async (v) => { const left = v.stock - await counts.variant(v.id); return field(`x[v${v.id}]`, `${v.name} — ${v.label} (${brl(v.price_cents)})${left <= 0 ? ' — esgotado' : ''}`, { type: 'number', value: extrasV[`v${v.id}`] || 0, attrs: `min="0" max="${Math.max(0, Math.min(10, left))}" ${left <= 0 ? 'disabled' : ''}`, id: `x-${v.id}` }); }))}</fieldset>` : ''}
   <fieldset class="card"><legend>Finalização</legend>${field('coupon', 'Cupom de desconto (opcional)', { value: coupon })}
+  ${donations.length ? html`<div class="donation-ack"><p><strong>Inscrição por doação de alimento</strong> (${donations.map((d) => d.modality).join(', ')}): não há pagamento. Cada inscrição por doação leva <strong>${items.join(' ou ')}</strong> no dia da retirada do kit.</p>
+    ${field('donation_ack', html`Vou levar a doação na retirada do kit (${items.join(' ou ')} por inscrição por doação)`, { type: 'checkbox', value: donationAck, hint: 'Obrigatório quando alguma inscrição deste pedido for por doação.' })}</div>` : ''}
   ${field('accept', raw(`Li e aceito o <a href="/e/${ev.slug}#regulamento" target="_blank">regulamento</a> (versão ${ev.regulation_version}) e a política de cancelamento do evento`), { type: 'checkbox', required: true })}
   <p class="muted">Ao continuar, sua vaga e estoque ficam reservados por ${ev.reservation_minutes} minutos enquanto você paga. A inscrição só é confirmada após validação do pagamento.</p>
   <button class="btn btn-lg btn-block">Revisar e reservar</button></fieldset></form></section>`;
@@ -69,10 +83,15 @@ r.post('/e/:slug/inscricao', requireUser, async (req, res) => {
   const ev = await loadPublicEvent(req);
   const n = Math.max(1, Math.min(10, Number(req.query.n) || 1));
   const raw0 = Array.isArray(req.body.p) ? req.body.p : Object.values(req.body.p || {});
-  const parts = raw0.slice(0, n).map((p, i) => ({ ...p, self: i === 0, modality_id: Number(p.modality_id) || null, kit_id: Number(p.kit_id) || null, answers: p.answers || {} }));
+  // Só os campos do formulário (lista fechada): nada como user_id vem do navegador. O participante 1 é a própria conta.
+  const FIELDS = ['name', 'cpf', 'birth_date', 'gender', 'email', 'guardian_name', 'guardian_cpf', 'kit_size', 'team_name'];
+  const parts = raw0.slice(0, n).map((p, i) => ({
+    ...Object.fromEntries(FIELDS.filter((k) => typeof p?.[k] === 'string').map((k) => [k, p[k]])),
+    self: i === 0, modality_id: Number(p?.modality_id) || null, kit_id: Number(p?.kit_id) || null, answers: p?.answers && typeof p.answers === 'object' ? p.answers : {},
+  }));
   const extras = Object.entries(req.body.x || {}).map(([variant_id, qty]) => ({ variant_id: Number(String(variant_id).replace(/^v/, '')), qty: Number(qty) })).filter((x) => x.qty > 0);
   try {
-    const order = await createOrder({ user: req.user, eventId: ev.id, participants: parts, extras, couponCode: req.body.coupon, acceptRegulation: !!req.body.accept, req });
+    const order = await createOrder({ user: req.user, eventId: ev.id, participants: parts, extras, couponCode: req.body.coupon, acceptRegulation: !!req.body.accept, donationAck: !!req.body.donation_ack, req });
     // atualiza perfil do atleta com dados informados para o participante 1 (se ausentes)
     // pedido feito a partir de um link de divulgação (cookie gravado em /l/:code)
     const sl = Number(req.cookies.share_link) || 0;
@@ -82,7 +101,7 @@ r.post('/e/:slug/inscricao', requireUser, async (req, res) => {
     res.redirect(303, `/pedido/${order.code}`);
   } catch (e) {
     if (!e.expose) throw e;
-    res.status(e.status || 400).page({ title: `Inscrição — ${ev.name}`, body: await inscricaoForm(req, ev, n, { values: parts, extrasV: req.body.x || {}, errors: e.fields || [e.message], coupon: req.body.coupon }) });
+    res.status(e.status || 400).page({ title: `Inscrição — ${ev.name}`, body: await inscricaoForm(req, ev, n, { values: parts, extrasV: req.body.x || {}, errors: e.fields || [e.message], coupon: req.body.coupon, donationAck: !!req.body.donation_ack }) });
   }
 });
 
@@ -98,17 +117,21 @@ r.get('/pedido/:code', requireUser, async (req, res) => {
   const regs = await db.all('SELECT g.*, m.name modality, c.name category, k.name kit, l.name lot FROM registrations g JOIN modalities m ON m.id=g.modality_id LEFT JOIN categories c ON c.id=g.category_id LEFT JOIN kits k ON k.id=g.kit_id LEFT JOIN lots l ON l.id=g.lot_id WHERE order_id=?', o.id);
   const items = await db.all('SELECT i.*, v.label, p.name FROM order_items i JOIN product_variants v ON v.id=i.variant_id JOIN products p ON p.id=v.product_id WHERE i.order_id=?', o.id);
   const pays = await db.all('SELECT * FROM payments WHERE order_id=? ORDER BY id DESC', o.id);
-  const st = ORDER_STATUS[o.status];
+  const donated = regs.filter((g) => g.donation_item);
+  const st = o.status === 'free' && donated.length ? ['Confirmado (doação de alimento)', 'ok'] : ORDER_STATUS[o.status];
+  const valueOf = (g) => (g.donation_item ? `Doação: ${g.donation_item}${g.price_cents ? ` + ${brl(g.price_cents)}` : ''}` : brl(g.price_cents));
+  const confirmed = regs.filter((g) => g.status === 'confirmed');
   res.page({ title: `Pedido ${o.code}`, body: html`<section class="card"><p><a href="/minha-conta">← Minhas inscrições</a></p><h1>Pedido ${o.code}</h1><p>${ev.name} · ${fmtDate(ev.start_utc, ev.timezone)}</p>
   <p>${badge(st[0], st[1])} ${o.kind === 'change' ? badge('Alteração de inscrição', 'info') : ''}</p>
+  ${donated.length ? html`<div class="alert alert-info" role="note"><strong>Inscrição por doação de alimento.</strong> Leve no dia da retirada do kit: ${donated.map((g) => `${g.donation_item} (${g.name})`).join('; ')}.</div>` : ''}
   ${o.status === 'pending' ? html`<div class="alert alert-warn">Reserva válida até <strong>${fmtDateTime(o.expires_at, ev.timezone)}</strong> <span data-countdown="${o.expires_at}" aria-hidden="true"></span>. Após esse horário, a vaga e o estoque são liberados.</div>` : ''}
   ${o.status === 'exception' ? html`<div class="alert alert-error">Seu pagamento foi recebido, mas precisa de análise (${o.exception_note}). O organizador entrará em contato; se não houver vaga, o valor será reembolsado.</div>` : ''}
-  ${table(['Participante', 'Modalidade', 'Lote', 'Categoria', 'Kit', 'Valor', 'Situação'], regs.map((g) => [g.name, g.modality, g.lot || '—', g.category || '—', `${g.kit || '—'} ${g.kit_size || ''}`, brl(g.price_cents), require('../lib/statusLabels').statusBadge('registration', g.status)]), { emptyMsg: o.kind === 'change' ? 'Pedido de alteração.' : 'Sem inscrições neste pedido.' })}
+  ${table(['Participante', 'Modalidade', 'Lote', 'Categoria', 'Kit', 'Valor', 'Situação'], regs.map((g) => [g.name, g.modality, g.lot || '—', g.category || '—', `${g.kit || '—'} ${g.kit_size || ''}`, valueOf(g), require('../lib/statusLabels').statusBadge('registration', g.status)]), { emptyMsg: o.kind === 'change' ? 'Pedido de alteração.' : 'Sem inscrições neste pedido.' })}
   ${items.length ? table(['Produto', 'Qtd.', 'Valor'], items.map((i) => [`${i.name} (${i.label})`, String(i.qty), brl(i.unit_price_cents * i.qty)])) : ''}
   <dl class="totals"><dt>Subtotal</dt><dd>${brl(o.subtotal_cents)}</dd>${o.discount_cents ? html`<dt>Desconto</dt><dd>− ${brl(o.discount_cents)}</dd>` : ''}${o.fee_cents ? html`<dt>Taxa de serviço</dt><dd>${brl(o.fee_cents)}</dd>` : ''}<dt>Total</dt><dd><strong>${brl(o.total_cents)}</strong></dd></dl>
   ${o.status === 'pending' && o.total_cents > 0 ? await payBox(req, o, ev) : ''}
   ${pays.length ? html`<h2>Pagamentos</h2>${table(['Transação', 'Meio', 'Valor', 'Situação', 'Atualizado'], pays.map((p) => [p.provider_payment_id, payments.METHOD_LABEL[p.method] || p.method || '—', brl(p.amount_cents), payments.PAY_LABEL[p.status] || p.status, fmtDateTime(p.updated_at, ev.timezone)]))}` : ''}
-  ${['paid', 'free'].includes(o.status) ? html`<p><a class="btn" href="/minha-conta">Ver comprovante e QR Code do kit</a> <button class="btn btn-ghost" data-print>Imprimir comprovante</button></p>` : ''}</section>` });
+  ${['paid', 'free'].includes(o.status) ? html`<p><a class="btn" href="${confirmed.length === 1 ? `/minha-conta/ingressos/${confirmed[0].id}` : '/minha-conta/ingressos'}">${confirmed.length === 1 ? 'Ver o ingresso (QR Code do kit)' : 'Ver os ingressos (QR Code do kit)'}</a> <button class="btn btn-ghost" data-print>Imprimir comprovante</button></p>` : ''}</section>` });
 });
 const MODE_TAG = { simulator: 'Demonstração', test: 'Ambiente de testes', live: null };
 async function payBox(req, o, ev) {
