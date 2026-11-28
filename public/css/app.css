@@ -688,3 +688,7 @@ body::after { right:0; background:
 .brand-logo { width:40px; height:40px; display:block; flex:none; }
 .brand-run { color:var(--accent); }
 .brand-mark { display:none; }
+
+/* Corredor: acima da caixa de busca, um pouco maior */
+.hero-figure.hero-runner { bottom:96px; width:min(30vw,360px); right:max(3%,calc(50vw - 600px)); }
+@media (max-width:760px) { .hero-figure.hero-runner { width:44vw; right:-2vw; bottom:120px; opacity:.95; } }
