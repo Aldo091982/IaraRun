@@ -55,7 +55,7 @@
   });
   // Consulta de CNPJ/CEP: <input data-lookup="cnpj|cep"> preenche os campos data-fill="chave" do mesmo formulário.
   // Não sobrescreve o que a pessoa digitou (só campos vazios ou preenchidos pela consulta anterior).
-  $('input[data-lookup]').forEach((inp) => {
+  $$('input[data-lookup]').forEach((inp) => {
     const kind = inp.dataset.lookup; const need = kind === 'cnpj' ? 14 : 8;
     const form = inp.form || document;
     const box = inp.closest('.field') || inp.parentElement;
@@ -93,7 +93,7 @@
     inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); run(true); } });
   });
   // Máscara de CEP
-  $('input[data-mask=cep]').forEach((inp) => inp.addEventListener('input', () => { const d = inp.value.replace(/\D/g, '').slice(0, 8); inp.value = d.length > 5 ? `${d.slice(0, 5)}-${d.slice(5)}` : d; }));
+  $$('input[data-mask=cep]').forEach((inp) => inp.addEventListener('input', () => { const d = inp.value.replace(/\D/g, '').slice(0, 8); inp.value = d.length > 5 ? `${d.slice(0, 5)}-${d.slice(5)}` : d; }));
 
   // Envio automático ao escolher o arquivo (ex.: foto de perfil)
   $$('input[type=file][data-autosubmit]').forEach((inp) => inp.addEventListener('change', () => { if (inp.files.length) inp.form.submit(); }));

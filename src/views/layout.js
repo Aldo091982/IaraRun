@@ -65,8 +65,8 @@ function page(req, { title, body, wide = false, description, image, imageWidth, 
 ${shareMeta(req, { title, description, image, imageWidth, imageHeight, url, ogType })}
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap"><link rel="stylesheet" href="/static/css/app.css?v=${ASSET_V}"><script src="/static/js/app.js?v=${ASSET_V}" defer></script>
 <link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#0b0b0b"><meta name="color-scheme" content="light">
-<link rel="icon" type="image/png" sizes="32x32" href="/static/img/favicon-32.png"><link rel="icon" type="image/svg+xml" href="/static/img/icon.svg">
-<link rel="apple-touch-icon" href="/static/img/apple-touch-icon.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
+<link rel="icon" type="image/png" sizes="32x32" href="/static/img/favicon-32.png?v=2"><link rel="icon" type="image/svg+xml" href="/static/img/icon.svg?v=2">
+<link rel="apple-touch-icon" href="/static/img/apple-touch-icon.png?v=2"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="${esc(APP_NAME)}"><meta name="format-detection" content="telephone=no">${analytics}</head>
 <body><a class="skip" href="#conteudo">Pular para o conteúdo</a>${demoBanner}
 <header class="topbar"><div class="wrap topbar-in"><a class="brand" href="/"><img class="brand-logo" src="/static/img/logo-mark.svg?v=${ASSET_V}" alt="" width="40" height="40">${brandName()}</a>
@@ -77,7 +77,7 @@ ${shareMeta(req, { title, description, image, imageWidth, imageHeight, url, ogTy
 <p><a href="/legal/terms">Termos de Uso</a> · <a href="/legal/privacy">Política de Privacidade</a> · <a href="/legal/organizer">Termos do Organizador</a> · <a href="/api/docs">API</a></p><p class="footer-credit">Desenvolvido por <a href="https://sabertecnologia.tech/" target="_blank" rel="noopener">Saber Tecnologia</a></p></div></footer>
 ${consent ? '' : `<div class="cookie" role="dialog" aria-label="Preferências de privacidade"><p>Usamos cookies essenciais para login e segurança. Cookies de medição (Google Analytics/Meta Pixel) só são ativados com sua autorização.</p><form method="post" action="/privacidade/cookies"><input type="hidden" name="_csrf" value="${esc(req.csrfToken || '')}"><button name="choice" value="essential" class="btn btn-ghost btn-sm">Somente essenciais</button> <button name="choice" value="all" class="btn btn-sm">Aceitar medição</button></form></div>`}
 <div class="install-banner" data-install-banner hidden role="dialog" aria-label="Instalar o app">
-  <img src="/static/img/icon-192.png" alt="" width="48" height="48">
+  <img src="/static/img/icon-192.png?v=2" alt="" width="48" height="48">
   <div class="install-text"><strong>Instale o ${esc(APP_NAME)}</strong><span data-install-hint>Acesso rápido às suas inscrições, kit e resultados, direto da tela inicial.</span></div>
   <div class="install-actions"><button type="button" class="btn btn-sm" data-install>Instalar</button><button type="button" class="install-close" data-install-close aria-label="Agora não">✕</button></div>
 </div>

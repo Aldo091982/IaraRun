@@ -15,7 +15,7 @@ r.get('/instalar', async (req, res) => {
   if (!qrCache || qrCache.url !== url) qrCache = { url, svg: await QRCode.toString(url, { type: 'svg', margin: 1, color: { dark: '#2a0f33', light: '#ffffff' } }) };
   res.page({ title: 'Instalar o app', description: `Instale o ${APP_NAME} no celular (Android ou iPhone) e acesse inscrições, kit e resultados direto da tela inicial.`, body: html`
   <section class="install-page">
-    <div class="install-head"><img src="/static/img/icon-192.png" alt="" width="72" height="72"><div><h1>Instale o ${APP_NAME} no celular</h1>
+    <div class="install-head"><img src="/static/img/icon-192.png?v=2" alt="" width="72" height="72"><div><h1>Instale o ${APP_NAME} no celular</h1>
     <p class="muted">Gratuito e sem loja de aplicativos: o ícone fica na tela inicial e abre direto nas suas inscrições, no QR Code do kit e nos resultados.</p></div></div>
     <p data-install-now hidden><button type="button" class="btn btn-lg" data-install>Instalar agora</button></p>
     <p class="alert alert-ok" data-install-done hidden>O app já está instalado neste aparelho ✓</p>
