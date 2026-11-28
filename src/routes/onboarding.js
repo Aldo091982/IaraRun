@@ -32,7 +32,8 @@ const nav = (step, { next = 'Avançar' } = {}) => html`<div class="wizard-nav">
 const raw0 = () => '';
 
 async function docsOf(orgId) { return orgId ? await db.all('SELECT * FROM documents WHERE org_id=? ORDER BY id DESC', orgId) : []; }
-const DOC_STATUS = { submitted: ['Enviado — aguardando análise', 'warn'], verified: ['Verificado', 'ok'], rejected: ['Recusado', 'danger'] };
+const { STATUS: _SL } = require('../lib/statusLabels');
+const DOC_STATUS = (_SL && _SL.document) || { submitted: ['Enviado — aguardando análise', 'warn'], verified: ['Verificado', 'ok'], rejected: ['Recusado', 'danger'] };
 
 async function render(req, res, step, { errors = [], fieldErr = {}, notice, lookup } = {}) {
   const d = await draft(req.user.id);
@@ -50,6 +51,7 @@ async function render(req, res, step, { errors = [], fieldErr = {}, notice, look
   } else if (step === 2) {
     const v = { ...(org || {}), ...(lookup?.data || {}), ...json(org?.address, {}), ...(lookup?.data?.address || {}), ...d.data, ...(req.body?.cnpj || req.body?.cpf || req.body?.person_type ? req.body : {}) };
     const pt = v.person_type === 'pf' ? 'pf' : 'pj';
+    const cnpjSrc = cnpjProvider.current(); const cepOn = require('../lib/cepProvider').enabled();
     const fromProvider = (lookup?.ok) || (org && org.cnpj_source.startsWith('provider:'));
     const docs = await docsOf(org?.id);
     const s = await settings();
@@ -60,15 +62,16 @@ async function render(req, res, step, { errors = [], fieldErr = {}, notice, look
       <label class="choice"><input type="radio" name="person_type" value="pj" ${pt === 'pj' ? 'checked' : ''}><span><strong>Empresa</strong><small>CNPJ, incluindo MEI</small></span></label>
       <label class="choice"><input type="radio" name="person_type" value="pf" ${pt === 'pf' ? 'checked' : ''}><span><strong>Pessoa física</strong><small>CPF</small></span></label></fieldset>
     <fieldset class="only-pf"><legend>CPF</legend>${field('cpf', 'CPF do organizador', { value: v.cpf ? fmtCpf(v.cpf) : '', error: fieldErr.cpf, attrs: 'inputmode="numeric" data-mask="cpf"', hint: 'Somente números ou com pontuação. Não aparece para os atletas.' })}</fieldset>
-    <fieldset class="only-pj"><legend>CNPJ</legend><div class="row">${field('cnpj', 'CNPJ da empresa ou MEI', { value: v.cnpj ? fmtCnpj(v.cnpj) : '', error: fieldErr.cnpj, attrs: 'inputmode="numeric" data-mask="cnpj"', hint: 'Somente números ou com pontuação.' })}
-      <button class="btn btn-ghost" name="acao" value="buscar" formnovalidate>Buscar empresa</button></div>
-      ${config.cnpj.provider ? tip(`Consulta cadastral realizada pelo fornecedor de dados: ${config.cnpj.name}. Não é uma validação direta junto à Receita Federal.`) : tip('Consulta cadastral automática não configurada neste ambiente: preencha os dados manualmente. Eles ficarão como "pendente de verificação" até a análise da equipe.')}</fieldset>
+    <fieldset class="only-pj"><legend>CNPJ</legend><div class="row">${field('cnpj', 'CNPJ da empresa ou MEI', { value: v.cnpj ? fmtCnpj(v.cnpj) : '', error: fieldErr.cnpj, attrs: `inputmode="numeric" data-mask="cnpj"${cnpjSrc ? ' data-lookup="cnpj" data-lookup-btn="buscar-cnpj" data-lookup-query="?cadastro=1"' : ''}`, hint: 'Somente números ou com pontuação.' })}
+      <button class="btn btn-ghost" id="buscar-cnpj" name="acao" value="buscar" formnovalidate>Buscar empresa</button></div>
+      <p class="muted" data-lookup-extra hidden>Situação cadastral: <strong data-fill-text="cnpj_status"></strong> · Abertura: <span data-fill-text="opened_at"></span> · CNAE principal: <span data-fill-text="cnae"></span> · Natureza jurídica: <span data-fill-text="legal_nature"></span></p>
+      ${cnpjSrc ? tip(`Consulta cadastral feita pelo fornecedor de dados públicos: ${cnpjSrc.name}. Não é uma validação direta junto à Receita Federal: confira os dados antes de continuar.`) : tip('Consulta cadastral automática não configurada neste ambiente: preencha os dados manualmente. Eles ficarão como "pendente de verificação" até a análise da equipe.')}</fieldset>
     <fieldset><legend><span class="only-pj">Dados da empresa</span><span class="only-pf">Seus dados</span> ${fromProvider && pt === 'pj' ? badge('Preenchido pela consulta cadastral', 'info') : badge('Preenchimento manual — pendente de verificação', 'warn')}</legend>
-      ${field('legal_name', pt === 'pf' ? 'Nome completo' : 'Razão social', { value: v.legal_name, required: true, error: fieldErr.legal_name, attrs: 'data-label-pj="Razão social" data-label-pf="Nome completo"' })}
-      ${field('trade_name', 'Nome exibido aos atletas', { value: v.trade_name, required: true, error: fieldErr.trade_name, hint: 'Nome fantasia da empresa, ou o nome pelo qual você é conhecido como organizador.' })}
-      ${fromProvider ? html`<p>Situação cadastral: <strong>${v.cnpj_status || 'não informada'}</strong></p>` : ''}
-      <div class="row">${field('zip', 'CEP', { value: v.zip })}${field('street', 'Logradouro', { value: v.street })}${field('number', 'Número', { value: v.number })}</div>
-      <div class="row">${field('district', 'Bairro', { value: v.district })}${field('city', 'Cidade', { value: v.city, required: true, error: fieldErr.city })}${field('state', 'UF', { value: v.state, required: true, error: fieldErr.state, options: [['', '—'], ...require('../lib/util').UF] })}</div></fieldset>
+      ${field('legal_name', pt === 'pf' ? 'Nome completo' : 'Razão social', { value: v.legal_name, required: true, error: fieldErr.legal_name, attrs: 'data-label-pj="Razão social" data-label-pf="Nome completo" data-fill="legal_name"' })}
+      ${field('trade_name', 'Nome exibido aos atletas', { value: v.trade_name, required: true, error: fieldErr.trade_name, attrs: 'data-fill="trade_name"', hint: 'Nome fantasia da empresa, ou o nome pelo qual você é conhecido como organizador.' })}
+      ${fromProvider ? html`<p>Situação cadastral: <strong>${v.cnpj_status || 'não informada'}</strong>${v.cnae?.code ? html` · CNAE principal: ${v.cnae.code} - ${v.cnae.description}` : ''}</p>` : ''}
+      <div class="row">${field('zip', 'CEP', { value: v.zip, attrs: `inputmode="numeric" data-mask="cep" data-fill="zip"${cepOn ? ' data-lookup="cep"' : ''}` })}${field('street', 'Logradouro', { value: v.street, attrs: 'data-fill="street"' })}${field('number', 'Número', { value: v.number, attrs: 'data-fill="number"' })}</div>
+      <div class="row">${field('district', 'Bairro', { value: v.district, attrs: 'data-fill="district"' })}${field('city', 'Cidade', { value: v.city, required: true, error: fieldErr.city, attrs: 'data-fill="city"' })}${field('state', 'UF', { value: v.state, required: true, error: fieldErr.state, attrs: 'data-fill="state"', options: [['', '—'], ...require('../lib/util').UF] })}</div></fieldset>
     <fieldset><legend>Logomarca</legend>${org?.logo_path ? html`<img src="/media/${org.logo_path}" alt="Logomarca atual" class="org-logo">` : ''}
       <div class="field"><label for="logo">Arquivo da logomarca</label><input type="file" id="logo" name="logo" accept="image/png,image/jpeg,image/webp" data-preview="logo-prev" aria-describedby="logo-hint"><small id="logo-hint" class="hint">PNG, JPG ou WEBP até 2 MB. Recomendado: quadrada, mínimo 400×400 px, fundo transparente ou branco.</small><img id="logo-prev" class="org-logo" alt="Prévia da logomarca" hidden></div></fieldset>
     <fieldset><legend>Responsável<span class="only-pj"> e vínculo com a empresa</span></legend>
@@ -180,6 +183,7 @@ r.post('/cadastro/2', upload(5).fields([{ name: 'logo', maxCount: 1 }, { name: '
 
   const address = JSON.stringify({ zip: b.zip || '', street: b.street || '', number: b.number || '', district: b.district || '', city: b.city || '', state: b.state || '' });
   const source = lookupData ? lookupData.source : 'manual';
+  const newDocs = [];
   await db.tx(async () => {
     if (!org) {
       const id = Number((await db.run('INSERT INTO organizations(person_type,cnpj,cpf,legal_name,trade_name,cnpj_status,address,cnpj_source,cnpj_checked_at,status) VALUES(?,?,?,?,?,?,?,?,?,?)', personType, cnpj, cpf, b.legal_name?.trim(), b.trade_name?.trim(), lookupData?.cnpj_status || null, address, source, lookupData?.at || null, 'onboarding')).lastInsertRowid);
@@ -197,11 +201,13 @@ r.post('/cadastro/2', upload(5).fields([{ name: 'logo', maxCount: 1 }, { name: '
     for (const [kind, f] of [['identity', files.identity], ['link_proof', files.link_doc]]) {
       if (!f) continue;
       const key = store(f, { isPrivate: true });
-      await db.run('INSERT INTO documents(org_id,user_id,kind,storage_key,original_name,mime,size) VALUES(?,?,?,?,?,?,?)', org.id, req.user.id, kind, key, f.originalname.slice(0, 120), f.mimetype, f.size);
-      await audit(req, 'document.uploaded', { orgId: org.id, entity: 'document', detail: { kind } });
+      const docId = (await db.run('INSERT INTO documents(org_id,user_id,kind,storage_key,original_name,mime,size) VALUES(?,?,?,?,?,?,?)', org.id, req.user.id, kind, key, f.originalname.slice(0, 120), f.mimetype, f.size)).lastInsertRowid;
+      newDocs.push(docId);
+      await audit(req, 'document.uploaded', { orgId: org.id, entity: 'document', entityId: docId, detail: { kind } });
     }
     await saveDraft(req.user.id, { data: { link_role: personType === 'pf' ? 'titular' : b.link_role } });
   });
+  require('../lib/docAnalysis').queueAuto(newDocs); // depois do COMMIT, fora da requisição
   if (strict && (await settings()).require_identity_document && !await db.one("SELECT 1 FROM documents WHERE org_id=? AND kind='identity'", org.id)) return render(req, res, 2, { errors: ['Envie o documento oficial com foto do responsável.'], fieldErr: { identity: 'Obrigatório' } });
   await afterSave(req, res, 2, b.acao);
 });

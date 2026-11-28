@@ -47,6 +47,48 @@
     $$('input[name=person_type]', form).forEach((r) => r.addEventListener('change', apply));
     apply();
   });
+  // Consulta de CNPJ/CEP: <input data-lookup="cnpj|cep"> preenche os campos data-fill="chave" do mesmo formulário.
+  // Não sobrescreve o que a pessoa digitou (só campos vazios ou preenchidos pela consulta anterior).
+  $('input[data-lookup]').forEach((inp) => {
+    const kind = inp.dataset.lookup; const need = kind === 'cnpj' ? 14 : 8;
+    const form = inp.form || document;
+    const box = inp.closest('.field') || inp.parentElement;
+    let status = box.querySelector('[data-lookup-status]');
+    if (!status) { status = document.createElement('small'); status.className = 'hint lookup-status'; status.setAttribute('data-lookup-status', ''); status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite'); box.appendChild(status); }
+    let btn = inp.dataset.lookupBtn ? document.getElementById(inp.dataset.lookupBtn) : null;
+    if (!btn) { btn = document.createElement('button'); btn.type = 'button'; btn.className = 'btn btn-ghost lookup-btn'; btn.textContent = 'Buscar'; inp.insertAdjacentElement('afterend', btn); }
+    let last = ''; let busy = false;
+    const say = (msg, tone) => { status.textContent = msg; status.className = `hint lookup-status${tone ? ` lookup-${tone}` : ''}`; };
+    const put = (el, v) => {
+      if (v === undefined || v === null || v === '') return;
+      if (!el.matches('input,select,textarea')) return;
+      const cur = el.value.trim();
+      if (cur && !(el.dataset.lookupFilled === '1' && el.dataset.lookupValue === cur)) return; // digitado pela pessoa
+      if (el.tagName === 'SELECT' && !Array.from(el.options).some((o) => o.value === v)) return;
+      el.value = v; el.dataset.lookupFilled = '1'; el.dataset.lookupValue = el.value.trim();
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    const run = async (force) => {
+      const d = inp.value.replace(/\D/g, '');
+      if (d.length !== need) { if (force) say(kind === 'cnpj' ? 'Informe os 14 dígitos do CNPJ.' : 'Informe os 8 dígitos do CEP.', 'error'); return; }
+      if (busy || (!force && d === last)) return;
+      busy = true; last = d; btn.disabled = true; say('Consultando…');
+      try {
+        const res = await fetch(`/api/consulta/${kind}/${d}${inp.dataset.lookupQuery || ''}`, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+        const j = await res.json().catch(() => ({}));
+        if (!res.ok || !j.ok) { say(j.message || 'Não foi possível consultar agora. Preencha manualmente.', 'error'); return; }
+        $('[data-fill]', form).forEach((el) => put(el, j.fill[el.dataset.fill]));
+        $('[data-fill-text]', form).forEach((el) => { const v = j.fill[el.dataset.fillText]; if (v) { el.textContent = v; const extra = el.closest('[data-lookup-extra]'); if (extra) extra.hidden = false; } });
+        say(`Dados consultados em ${j.source}. Confira antes de continuar.`, 'ok');
+      } catch (e) { say('Não foi possível consultar agora. Preencha manualmente.', 'error'); } finally { busy = false; btn.disabled = false; }
+    };
+    btn.addEventListener('click', (e) => { e.preventDefault(); run(true); });
+    inp.addEventListener('input', () => { if (inp.value.replace(/\D/g, '').length === need) run(false); });
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); run(true); } });
+  });
+  // Máscara de CEP
+  $('input[data-mask=cep]').forEach((inp) => inp.addEventListener('input', () => { const d = inp.value.replace(/\D/g, '').slice(0, 8); inp.value = d.length > 5 ? `${d.slice(0, 5)}-${d.slice(5)}` : d; }));
+
   // Envio automático ao escolher o arquivo (ex.: foto de perfil)
   $$('input[type=file][data-autosubmit]').forEach((inp) => inp.addEventListener('change', () => { if (inp.files.length) inp.form.submit(); }));
 

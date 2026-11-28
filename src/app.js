@@ -111,6 +111,7 @@ async function createApp() {
   app.use('/organizador', require('./routes/eventWizard'));
   app.use('/organizador', require('./routes/operations'));
   app.use('/admin', require('./routes/admin'));
+  app.use('/api/consulta', require('./routes/lookup'));
   app.use('/api', require('./routes/api'));
   if (!config.isProd) app.use('/dev', require('./routes/dev'));
 

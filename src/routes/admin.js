@@ -13,10 +13,23 @@ const { requireAdmin, privatePath, upload, checkFile, store, csrfAfterMultipart 
 const { zonedToUtc, utcToZonedInput } = require('../lib/util');
 const { safeLink } = require('../lib/share');
 const { csrf, field, badge, table, tip } = require('../views/layout');
+const docAnalysis = require('../lib/docAnalysis');
+const { statusBadge } = require('../lib/statusLabels');
 
 const r = express.Router();
 r.use(requireAdmin);
 const nav = (active) => html`<h1>Administração</h1><nav class="subnav" aria-label="Administração">${[['/admin', 'Visão geral'], ['/admin/organizadores', 'Organizadores'], ['/admin/usuarios', 'Usuários'], ['/admin/eventos', 'Eventos'], ['/admin/suporte', 'Suporte'], ['/admin/banners', 'Banners'], ['/admin/parametros', 'Parâmetros'], ['/admin/integracoes', 'Integrações'], ['/admin/mensagens', 'Mensagens'], ['/admin/auditoria', 'Auditoria']].map(([h, l]) => html`<a href="${h}" ${active === h ? raw('aria-current="page"') : ''}>${l}</a>`)}</nav>`;
+
+const CMP = { confere: ['Confere', 'ok'], diverge: ['Diverge', 'danger'], nao_encontrado: ['Não encontrado', 'warn'] };
+function aiCard(d, a) {
+  const x = json(a.result, {});
+  return html`<div class="card ai-analysis"><h3>Análise com IA — ${d.original_name} ${statusBadge('analysis', a.status)}</h3>
+  <p class="muted"><strong>Sugestão automática — a decisão é de quem analisa.</strong> ${fmtDateTime(a.created_at)} · modelo ${a.model}</p>
+  ${a.status === 'done' ? html`<p>Tipo detectado: <strong>${x.tipo_documento}</strong> · legibilidade ${x.legibilidade}</p>
+  <p>${Object.entries(x.comparison || {}).map(([k, v]) => html`<span class="ai-field">${docAnalysis.FIELD_LABEL[k] || k}: ${badge(...(CMP[v] || [v, 'muted']))}</span> `)}</p>
+  ${x.sinais_problema?.length ? html`<ul class="ai-alerts">${x.sinais_problema.map((t) => html`<li>${badge('Alerta', 'warn')} ${t}</li>`)}</ul>` : ''}
+  <p>${x.summary}</p>` : html`<p>${x.reason || 'Sem detalhes.'}</p>`}</div>`;
+}
 
 r.get('/', async (req, res) => {
   const c = await db.one(`SELECT (SELECT COUNT(*) FROM users) users, (SELECT COUNT(*) FROM organizations) orgs, (SELECT COUNT(*) FROM organizations WHERE status='verification_pending') pending,
@@ -30,21 +43,25 @@ r.get('/organizadores', async (req, res) => {
   const st = req.query.status;
   const orgs = await db.all(`SELECT o.*, (SELECT COUNT(*) FROM documents d WHERE d.org_id=o.id AND d.status='submitted') docs FROM organizations o ${st ? 'WHERE o.status=?' : ''} ORDER BY o.id DESC`, ...(st ? [st] : []));
   res.page({ title: 'Organizadores', wide: true, body: html`${nav('/admin/organizadores')}<form class="inline-filters filters">${field('status', 'Situação', { value: st, options: [['', 'Todas'], ...Object.entries(ORG_STATUS).map(([k, v]) => [k, v.label])] })}<button class="btn">Filtrar</button></form>
-  ${table(['Organizador', 'Documento', 'Origem dos dados', 'Situação', 'Docs a analisar', 'Recebimento', ''], orgs.map((o) => [o.trade_name || o.legal_name || '—', orgDoc(o), o.cnpj_source === 'manual' ? badge('Manual', 'warn') : badge('Consulta cadastral', 'info'), badge(ORG_STATUS[o.status].label, ORG_STATUS[o.status].tone), String(o.docs), o.mp_status, html`<a href="/admin/organizadores/${o.id}">Analisar</a>`]))}` });
+  ${table(['Organizador', 'Documento', 'Origem dos dados', 'Situação', 'Docs a analisar', 'Recebimento', ''], orgs.map((o) => [o.trade_name || o.legal_name || '—', orgDoc(o), o.cnpj_source === 'manual' ? badge('Manual', 'warn') : badge('Consulta cadastral', 'info'), badge(ORG_STATUS[o.status].label, ORG_STATUS[o.status].tone), String(o.docs), ({ none: 'Não configurado', test: 'Teste', live: 'Produção' })[o.mp_status] || o.mp_status, html`<a href="/admin/organizadores/${o.id}">Analisar</a>`]))}` });
 });
 r.get('/organizadores/:id', async (req, res) => {
   const o = await db.one('SELECT * FROM organizations WHERE id=?', Number(req.params.id)); if (!o) throw new NotFound();
   const owner = await ownerOf(o.id); const a = json(o.address, {});
   const docs = await db.all('SELECT d.*, u.name reviewer FROM documents d LEFT JOIN users u ON u.id=d.reviewed_by WHERE org_id=? ORDER BY id DESC', o.id);
   const reqs = await db.all("SELECT a.*, u.name, u.email FROM org_access_requests a JOIN users u ON u.id=a.user_id WHERE a.org_id=? AND a.status='pending'", o.id);
+  const analyses = {};
+  for (const x of await db.all('SELECT DISTINCT ON (a.document_id) a.* FROM document_analyses a JOIN documents d ON d.id=a.document_id WHERE d.org_id=? ORDER BY a.document_id, a.id DESC', o.id)) analyses[x.document_id] = x;
   const hist = await db.all("SELECT l.*, u.name FROM audit_log l LEFT JOIN users u ON u.id=l.user_id WHERE l.org_id=? AND (l.action ILIKE 'admin.%' OR l.action ILIKE 'document.%') ORDER BY l.id DESC LIMIT 30", o.id);
   res.page({ title: o.trade_name, wide: true, body: html`${nav('/admin/organizadores')}<section class="card"><h2>${o.trade_name} ${badge(ORG_STATUS[o.status].label, ORG_STATUS[o.status].tone)}</h2>
   <dl class="defs"><dt>${o.person_type === 'pf' ? 'Nome completo' : 'Razão social'}</dt><dd>${o.legal_name}</dd><dt>${o.person_type === 'pf' ? 'Tipo' : 'Documento'}</dt><dd>${o.person_type === 'pf' ? 'Pessoa física — ' : ''}${orgDoc(o)} — ${o.cnpj_source === 'manual' ? 'informado manualmente: conferir em fonte oficial' : `${o.cnpj_source} em ${fmtDateTime(o.cnpj_checked_at)}`}${o.cnpj_status ? ` · ${o.cnpj_status}` : ''}</dd>
   <dt>Endereço</dt><dd>${a.street || ''} ${a.number || ''} ${a.district || ''} ${a.city}/${a.state} ${a.zip || ''}</dd><dt>Responsável</dt><dd>${owner?.name} — ${owner?.email} ${owner?.email_verified_at ? badge('e-mail confirmado', 'ok') : badge('e-mail pendente', 'warn')}</dd>
   <dt>Atendimento</dt><dd>${o.support_email} · ${o.support_phone}</dd></dl></section>
   <section class="card"><h2>Documentos (acesso registrado)</h2>${tip('Abrir um documento gera registro de auditoria. "Enviado" não é "verificado": marque como verificado somente após conferência.')}
-  ${table(['Tipo', 'Arquivo', 'Situação', 'Análise', ''], docs.map((d) => [d.kind === 'identity' ? 'Documento do responsável' : 'Comprovante de vínculo', html`<a href="/admin/documentos/${d.id}" target="_blank" rel="noopener">${d.original_name}</a>`, d.status, d.reviewed_at ? `${d.reviewer} em ${fmtDateTime(d.reviewed_at)}${d.review_note ? ` — ${d.review_note}` : ''}` : '—',
-    html`<form method="post" action="/admin/documentos/${d.id}" class="inline">${csrf(req)}<input name="note" placeholder="Observação" aria-label="Observação"> <button name="decisao" value="verified" class="btn btn-sm">Verificado</button> <button name="decisao" value="rejected" class="btn btn-sm btn-ghost">Recusar</button></form>`]))}</section>
+  ${table(['Tipo', 'Arquivo', 'Situação', 'Análise', ''], docs.map((d) => [d.kind === 'identity' ? 'Documento do responsável' : 'Comprovante de vínculo', html`<a href="/admin/documentos/${d.id}" target="_blank" rel="noopener">${d.original_name}</a>`, statusBadge('document', d.status), d.reviewed_at ? `${d.reviewer} em ${fmtDateTime(d.reviewed_at)}${d.review_note ? ` — ${d.review_note}` : ''}` : '—',
+    html`<form method="post" action="/admin/documentos/${d.id}" class="inline">${csrf(req)}<input name="note" placeholder="Observação" aria-label="Observação"> <button name="decisao" value="verified" class="btn btn-sm">Verificado</button> <button name="decisao" value="rejected" class="btn btn-sm btn-ghost">Recusar</button></form>
+    ${docAnalysis.enabled() ? html`<form method="post" action="/admin/documentos/${d.id}/analisar-ia" class="inline">${csrf(req)}<button class="btn btn-sm btn-ghost">Analisar com IA</button></form>` : ''}`]))}
+  ${docs.filter((d) => analyses[d.id]).map((d) => aiCard(d, analyses[d.id]))}</section>
   <section class="card"><h2>Decisão sobre a conta</h2><form method="post" action="/admin/organizadores/${o.id}/decisao">${csrf(req)}${field('note', 'Justificativa / orientação ao organizador', { type: 'textarea' })}
   <button name="decisao" value="active" class="btn">Aprovar (ativar)</button> <button name="decisao" value="correction_requested" class="btn btn-ghost">Solicitar correção</button> <button name="decisao" value="suspended" class="btn btn-danger">Suspender</button> ${o.status === 'suspended' ? html`<button name="decisao" value="reactivate" class="btn btn-ghost">Reativar</button>` : ''}</form>
   ${o.mp_status !== 'live' && config.mp.mode === 'mp_live' ? html`<form method="post" action="/admin/organizadores/${o.id}/recebimento" class="inline">${csrf(req)}<button class="btn btn-ghost btn-sm">Habilitar recebimento em produção (contrato confirmado)</button></form>` : ''}</section>
@@ -65,6 +82,13 @@ r.post('/documentos/:id', async (req, res) => {
   const st = req.body.decisao === 'verified' ? 'verified' : 'rejected';
   await db.run('UPDATE documents SET status=?, reviewed_by=?, reviewed_at=?, review_note=? WHERE id=?', st, req.user.id, nowIso(), req.body.note || null, d.id);
   await audit(req, `document.${st}`, { orgId: d.org_id, entity: 'document', entityId: d.id, detail: { note: req.body.note } });
+  res.redirect(303, `/admin/organizadores/${d.org_id}`);
+});
+r.post('/documentos/:id/analisar-ia', async (req, res) => {
+  const d = await db.one('SELECT * FROM documents WHERE id=?', Number(req.params.id)); if (!d) throw new NotFound();
+  if (!docAnalysis.enabled()) throw new UserError('Ative a integração "Análise de documentos com IA" e informe a chave da API.');
+  const r0 = await docAnalysis.runForDocument(d.id, { req, userId: req.user.id });
+  res.flash(r0.status === 'done' ? 'success' : 'error', r0.status === 'done' ? 'Análise concluída. Confira a sugestão abaixo; a decisão é sua.' : `Documento não analisado: ${r0.reason}`);
   res.redirect(303, `/admin/organizadores/${d.org_id}`);
 });
 r.post('/organizadores/:id/decisao', async (req, res) => {
@@ -105,7 +129,7 @@ r.get('/usuarios', async (req, res) => {
   const q = req.query.q;
   const us = await db.all(`SELECT * FROM users ${q ? 'WHERE name ILIKE ? OR email ILIKE ?' : ''} ORDER BY id DESC LIMIT 200`, ...(q ? [`%${q}%`, `%${q}%`] : []));
   res.page({ title: 'Usuários', wide: true, body: html`${nav('/admin/usuarios')}<form class="inline-filters filters">${field('q', 'Nome ou e-mail', { value: q })}<button class="btn">Buscar</button></form>
-  ${table(['Nome', 'E-mail', 'Confirmado', 'Perfis', 'Situação', ''], await Promise.all(us.map(async (u) => [u.name + (u.is_demo ? ' (demo)' : ''), u.email, u.email_verified_at ? 'Sim' : 'Não', [u.is_admin ? 'Admin' : '', (await db.one('SELECT COUNT(*) n FROM org_members WHERE user_id=?', u.id)).n ? 'Organizador' : '', 'Atleta'].filter(Boolean).join(', '), u.status,
+  ${table(['Nome', 'E-mail', 'Confirmado', 'Perfis', 'Situação', ''], await Promise.all(us.map(async (u) => [u.name + (u.is_demo ? ' (demo)' : ''), u.email, u.email_verified_at ? 'Sim' : 'Não', [u.is_admin ? 'Admin' : '', (await db.one('SELECT COUNT(*) n FROM org_members WHERE user_id=?', u.id)).n ? 'Organizador' : '', 'Atleta'].filter(Boolean).join(', '), statusBadge('user', u.status),
     u.id === req.user.id ? html`<span class="muted">Você</span>` : html`<div class="row-actions">
       <form method="post" action="/admin/usuarios/${u.id}" class="inline">${csrf(req)}<button name="acao" value="${u.status === 'active' ? 'suspend' : 'activate'}" class="btn btn-sm btn-ghost">${u.status === 'active' ? 'Suspender' : 'Reativar'}</button></form>
       ${u.is_demo ? '' : u.is_admin
@@ -195,7 +219,9 @@ function integrationStatus(id) {
     case 'mail': return m.mail.mode === 'smtp' ? [`Enviando por ${m.mail.smtpHost}`, 'ok'] : ['Não configurado: e-mails ficam só registrados', 'warn'];
     case 'messaging': return m.messaging.mode === 'twilio' ? ['Twilio ativo', 'ok'] : ['Desativado', 'muted'];
     case 'google': return [{ live: 'Ativo', simulator: 'Simulador local (demonstração)', disabled: 'Desativado: botão do Google oculto' }[m.google.mode], m.google.mode === 'live' ? 'ok' : 'warn'];
-    case 'cnpj': return m.cnpj.provider === 'http' && m.cnpj.url ? [`Fornecedor: ${m.cnpj.name}`, 'ok'] : ['Manual: dados ficam pendentes de verificação', 'warn'];
+    case 'cnpj': { const p = require('../lib/cnpjProvider').current(); return p ? [`Ativa: ${p.name}`, 'ok'] : [m.cnpj.provider === 'http' ? 'Outro fornecedor sem endereço da API: manual' : 'Manual: dados ficam pendentes de verificação', 'warn']; }
+    case 'cep': return m.cep.provider ? ['Ativa: ViaCEP (reserva BrasilAPI)', 'ok'] : ['Desativada: endereço preenchido manualmente', 'muted'];
+    case 'doc_ai': return docAnalysis.enabled() ? [docAnalysis.autoEnabled() ? 'Ativa (automática ao receber)' : 'Ativa (pelo botão)', 'ok'] : [m.docAi.enabled === 'on' ? 'Ativada sem chave da API: não analisa' : 'Desativada', m.docAi.enabled === 'on' ? 'warn' : 'muted'];
     case 'analytics': return m.analytics.ga || m.analytics.metaPixel ? ['Configurado (só com consentimento)', 'ok'] : ['Não configurado', 'muted'];
     default: return ['—', 'muted'];
   }
@@ -230,7 +256,10 @@ r.get('/integracoes', async (req, res) => {
     const fields = await integrations.formState(s.id);
     const [label, tone] = integrationStatus(s.id);
     const tests = s.id === 'mail' ? html`<form method="post" action="/admin/integracoes/mail/teste" class="test-form">${csrf(req)}<label for="t-mail">Enviar e-mail de teste para</label><div class="test-row"><input type="email" id="t-mail" name="to" value="${req.user.email}" required><button class="btn btn-ghost">Enviar teste</button></div></form>`
-      : s.id === 'messaging' ? html`<form method="post" action="/admin/integracoes/messaging/teste" class="test-form">${csrf(req)}<label for="t-phone">Enviar mensagem de teste para</label><div class="test-row"><input type="tel" id="t-phone" name="to" placeholder="(11) 99999-0000" required><select name="channel" aria-label="Canal"><option value="whatsapp">WhatsApp</option><option value="sms">SMS</option></select><button class="btn btn-ghost">Enviar teste</button></div></form>` : '';
+      : s.id === 'messaging' ? html`<form method="post" action="/admin/integracoes/messaging/teste" class="test-form">${csrf(req)}<label for="t-phone">Enviar mensagem de teste para</label><div class="test-row"><input type="tel" id="t-phone" name="to" placeholder="(11) 99999-0000" required><select name="channel" aria-label="Canal"><option value="whatsapp">WhatsApp</option><option value="sms">SMS</option></select><button class="btn btn-ghost">Enviar teste</button></div></form>`
+      : s.id === 'cnpj' ? html`<form method="post" action="/admin/integracoes/cnpj/teste" class="test-form">${csrf(req)}<label for="t-cnpj">Testar consulta com o CNPJ</label><div class="test-row"><input type="text" id="t-cnpj" name="cnpj" inputmode="numeric" data-mask="cnpj" required><button class="btn btn-ghost">Testar</button></div></form>`
+      : s.id === 'cep' ? html`<form method="post" action="/admin/integracoes/cep/teste" class="test-form">${csrf(req)}<label for="t-cep">Testar consulta com o CEP</label><div class="test-row"><input type="text" id="t-cep" name="cep" inputmode="numeric" value="66010-000" required><button class="btn btn-ghost">Testar</button></div></form>`
+      : s.id === 'doc_ai' ? html`<div class="alert alert-warn">O documento é enviado à Anthropic para leitura. Só ative com base legal e consentimento dos titulares; há custo por uso. O resultado é uma sugestão automática: a decisão é de quem analisa.</div><form method="post" action="/admin/integracoes/doc_ai/teste" class="test-form">${csrf(req)}<button class="btn btn-ghost">Testar conexão (chamada mínima)</button></form>` : '';
     cards[s.id] = html`<details class="card integration" id="int-${s.id}" ${open === s.id ? 'open' : ''}>
       <summary><span class="int-title">${s.title}</span>${badge(label, tone)}</summary>
       <p class="muted">${s.help.replaceAll('{BASE}', config.baseUrl)}</p>
@@ -244,6 +273,12 @@ r.get('/integracoes', async (req, res) => {
   <section class="card"><h2>Últimos webhooks recebidos</h2>${table(['Data', 'Provedor', 'Recurso', 'Assinatura', 'Resultado'], wh.map((w) => [fmtDateTime(w.received_at), w.provider, w.resource_id, w.signature_ok ? 'válida' : 'inválida', w.result || '—']))}</section>` });
 });
 
+r.post('/integracoes/doc_ai/teste', async (req, res) => {
+  try { await docAnalysis.testConnection(); res.flash('success', 'Conexão com a API da Anthropic funcionando.'); }
+  catch (e) { res.flash('error', `Falha no teste: ${String(e.message).slice(0, 200)}`); }
+  await audit(req, 'integration.test', { entity: 'integration', entityId: 'doc_ai' });
+  res.redirect(303, '/admin/integracoes?abrir=doc_ai#int-doc_ai');
+});
 r.post('/integracoes/mail/teste', async (req, res) => {
   const to = String(req.body.to || '').trim();
   try { await delivery.testEmail(to); res.flash('success', `E-mail de teste enviado para ${to}. Confira a caixa de entrada e o spam.`); }
@@ -257,6 +292,20 @@ r.post('/integracoes/messaging/teste', async (req, res) => {
   catch (e) { res.flash('error', `Falha no envio: ${String(e.message).slice(0, 200)}`); }
   await audit(req, 'integration.test', { entity: 'integration', entityId: `messaging:${channel}` });
   res.redirect(303, '/admin/integracoes?abrir=messaging#int-messaging');
+});
+r.post('/integracoes/cnpj/teste', async (req, res) => {
+  const lk = await require('../lib/cnpjProvider').lookup(req.body.cnpj);
+  if (lk.ok) res.flash('success', `Consulta funcionando (${lk.sourceName}): ${lk.data.legal_name}${lk.data.cnpj_status ? ` — situação ${lk.data.cnpj_status}` : ''}.`);
+  else res.flash('error', `Teste da consulta de CNPJ: ${lk.message}`);
+  await audit(req, 'integration.test', { entity: 'integration', entityId: 'cnpj', detail: { ok: lk.ok, error: lk.error || null } });
+  res.redirect(303, '/admin/integracoes?abrir=cnpj#int-cnpj');
+});
+r.post('/integracoes/cep/teste', async (req, res) => {
+  const lk = await require('../lib/cepProvider').lookup(req.body.cep);
+  if (lk.ok) res.flash('success', `Consulta funcionando (${lk.sourceName}): ${[lk.data.street, lk.data.district, `${lk.data.city}/${lk.data.state}`].filter(Boolean).join(', ')}.`);
+  else res.flash('error', `Teste da consulta de CEP: ${lk.message}`);
+  await audit(req, 'integration.test', { entity: 'integration', entityId: 'cep', detail: { ok: lk.ok, error: lk.error || null } });
+  res.redirect(303, '/admin/integracoes?abrir=cep#int-cep');
 });
 r.post('/integracoes/:id', async (req, res) => {
   const id = String(req.params.id);

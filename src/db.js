@@ -648,6 +648,19 @@ const migrations = [
   `ALTER TABLE orders ADD COLUMN share_link_id BIGINT`,
   `CREATE INDEX orders_share_link ON orders(share_link_id) WHERE share_link_id IS NOT NULL`,
 ],
+// 007 análise de documentos com IA (sugestão para quem analisa; nunca decide sozinha)
+[
+  `CREATE TABLE document_analyses (
+  id BIGSERIAL PRIMARY KEY,
+  document_id BIGINT NOT NULL,
+  status TEXT NOT NULL,
+  result TEXT,
+  model TEXT,
+  created_by BIGINT,
+  created_at TEXT NOT NULL DEFAULT (${NOW})
+)`,
+  `CREATE INDEX document_analyses_doc ON document_analyses(document_id, id)`,
+],
 ];
 
 let pool = null;

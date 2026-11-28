@@ -55,7 +55,7 @@ main { padding-top: 20px; padding-bottom: 48px; min-height: 60vh; }
 .btn[disabled] { opacity: .5; cursor: not-allowed; }
 .btn-ghost { background: transparent; color: var(--primary); border: 1px solid var(--line); }
 .btn-danger { background: var(--danger); color: #fff; }
-.btn-sm { padding: 6px 12px; min-height: 34px; font-size: .9rem; }
+.btn-sm { padding: 6px 12px; min-height: 44px; font-size: .9rem; }
 .btn-lg { padding: 14px 24px; font-size: 1.05rem; }
 .btn-block { width: 100%; margin: 4px 0; }
 .linklike { background: none; border: 0; color: var(--primary); cursor: pointer; font: inherit; padding: 0; text-decoration: underline; }

@@ -77,8 +77,9 @@ async function stepForm(req, ev, step, extra = {}) {
       ${nav}</form>
       ${ev ? await bannersBlock(req, ev) : ''}`;
     case 2: return html`<form method="post" action="${action}" novalidate>${csrf(req)}
-      <div class="row">${field('venue', 'Local (nome)', { value: v.venue })}${field('address', 'Endereço', { value: v.address, required: true })}</div>
-      <div class="row">${field('city', 'Cidade', { value: v.city, required: true })}${field('state', 'UF', { value: v.state, required: true, options: [['', '—'], ...UF] })}</div>
+      ${require('../lib/cepProvider').enabled() ? field('cep_lookup', 'CEP do local (opcional, para preencher o endereço)', { attrs: 'inputmode="numeric" data-mask="cep" data-lookup="cep" autocomplete="off"', hint: 'Digite o CEP para preencher endereço, cidade e UF. Confira e complete com o número.' }) : ''}
+      <div class="row">${field('venue', 'Local (nome)', { value: v.venue })}${field('address', 'Endereço', { value: v.address, required: true, attrs: 'data-fill="address"' })}</div>
+      <div class="row">${field('city', 'Cidade', { value: v.city, required: true, attrs: 'data-fill="city"' })}${field('state', 'UF', { value: v.state, required: true, attrs: 'data-fill="state"', options: [['', '—'], ...UF] })}</div>
       ${field('route_info', 'Descrição do percurso', { type: 'textarea', value: v.route_info })}${field('route_url', 'Link do mapa do percurso (opcional)', { type: 'url', value: v.route_url })}${nav}</form>
       <h2>Modalidades e distâncias</h2>${itemsTable(req, ev, 'modality', ['Nome', 'Distância', 'Vagas', 'Largada'], mods.map((m) => ({ id: m.id, cells: [m.name, m.distance_km ? `${m.distance_km} km` : '—', m.capacity ?? 'Sem limite', m.start_time || '—'] })))}
       ${sub('modality', html`<div class="row">${field('name', 'Nome (ex.: 5 km)', { required: true, id: 'm-name' })}${field('distance_km', 'Distância (km)', { type: 'number', attrs: 'step="0.001" min="0"', id: 'm-dist' })}${field('capacity', 'Vagas', { type: 'number', attrs: 'min="1"', id: 'm-cap' })}${field('start_time', 'Horário de largada', { type: 'time', id: 'm-time' })}</div>`)}`;
@@ -151,7 +152,7 @@ async function stepForm(req, ev, step, extra = {}) {
       const pend = await publishChecklist(ev, req.org);
       return html`<p><a class="btn btn-ghost" href="/e/${ev.slug}" target="_blank">Ver prévia da página pública</a></p>
       ${pend.length ? html`<div class="alert alert-warn"><strong>Pendências para publicar:</strong><ul>${pend.map((p) => html`<li>${p.msg} <a href="${p.href}">Corrigir</a></li>`)}</ul></div>` : html`<div class="alert alert-success">Tudo pronto para publicar.</div>`}
-      ${ev.status === 'draft' ? html`<form method="post" action="/organizador/eventos/${ev.id}/publicar">${csrf(req)}<button class="btn btn-lg" ${pend.length ? 'disabled' : ''}>Publicar evento</button></form>` : html`<p>Situação: <strong>${ev.status}</strong>. Alterações salvas aparecem imediatamente na página pública.</p>`}`;
+      ${ev.status === 'draft' ? html`<form method="post" action="/organizador/eventos/${ev.id}/publicar">${csrf(req)}<button class="btn btn-lg" ${pend.length ? 'disabled' : ''}>Publicar evento</button></form>` : html`<p>Situação: ${require('../lib/statusLabels').statusBadge('event', ev.status)}. Alterações salvas aparecem imediatamente na página pública.</p>`}`;
     }
   }
 }

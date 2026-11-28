@@ -81,12 +81,22 @@ const SPEC = [
       { name: 'client_id', label: 'ID do cliente', type: 'text', target: 'google.clientId' },
       { name: 'client_secret', label: 'Chave secreta do cliente', type: 'secret', target: 'google.clientSecret' },
     ] },
-  { id: 'cnpj', title: 'Consulta de CNPJ', group: 'Cadastro', help: 'Fornecedor autorizado de dados cadastrais. Use {cnpj} no endereço, por exemplo https://api.fornecedor.com/v1/cnpj/{cnpj}. Não é validação direta junto à Receita Federal.',
+  { id: 'cnpj', title: 'Consulta de CNPJ', group: 'Cadastro', help: 'Preenche razão social, nome fantasia, situação cadastral, CNAE e endereço a partir do CNPJ. BrasilAPI é gratuita e não pede token; a ReceitaWS aceita token opcional (plano pago); em "Outro fornecedor" use {cnpj} no endereço, por exemplo https://api.fornecedor.com/v1/cnpj/{cnpj} (somente https://; redirecionamentos não são seguidos). São dados públicos repassados por terceiros: não é validação direta junto à Receita Federal.',
     fields: [
-      { name: 'provider', label: 'Consulta automática', type: 'select', target: 'cnpj.provider', options: [['', 'Desativada (preenchimento manual)'], ['http', 'Ativada (fornecedor por API)']] },
-      { name: 'url', label: 'Endereço da API', type: 'text', target: 'cnpj.url' },
-      { name: 'token', label: 'Token', type: 'secret', target: 'cnpj.token' },
-      { name: 'name', label: 'Nome do fornecedor', type: 'text', target: 'cnpj.name' },
+      { name: 'provider', label: 'Consulta automática', type: 'select', target: 'cnpj.provider', options: [['', 'Desativada (preenchimento manual)'], ['brasilapi', 'BrasilAPI (gratuita) — recomendado'], ['receitaws', 'ReceitaWS'], ['http', 'Outro fornecedor por API']] },
+      { name: 'url', label: 'Endereço da API (só para "Outro fornecedor")', type: 'text', target: 'cnpj.url' },
+      { name: 'token', label: 'Token (ReceitaWS opcional; outro fornecedor)', type: 'secret', target: 'cnpj.token' },
+      { name: 'name', label: 'Nome do fornecedor (só para "Outro fornecedor")', type: 'text', target: 'cnpj.name' },
+    ] },
+  { id: 'cep', title: 'Consulta de CEP', group: 'Cadastro', help: 'Preenche logradouro, bairro, cidade e UF a partir do CEP, usando a ViaCEP e, se ela falhar, a BrasilAPI. Serviços gratuitos, sem token.',
+    fields: [
+      { name: 'provider', label: 'Consulta automática', type: 'select', target: 'cep.provider', options: [['', 'Desativada (preenchimento manual)'], ['viacep', 'Ativada (ViaCEP, com reserva na BrasilAPI)']] },
+    ] },
+  { id: 'doc_ai', title: 'Análise de documentos com IA', group: 'Cadastro', help: 'Lê documentos de identidade, cartão CNPJ e contrato social com o Claude (Anthropic) e compara com os dados digitados. Atenção: o arquivo do documento é enviado à Anthropic para leitura. Só ative se houver base legal e consentimento para esse tratamento (informado na Política de Privacidade). Cada análise tem custo por uso na sua conta da Anthropic. O resultado é só uma sugestão: a decisão continua com quem analisa.',
+    fields: [
+      { name: 'enabled', label: 'Análise com IA', type: 'select', target: 'docAi.enabled', options: [['', 'Desativada'], ['on', 'Ativada']] },
+      { name: 'api_key', label: 'Chave da API da Anthropic', type: 'secret', target: 'docAi.apiKey', hint: 'console.anthropic.com › API keys. Começa com sk-ant-.' },
+      { name: 'auto', label: 'Analisar automaticamente ao receber', type: 'select', target: 'docAi.auto', options: [['', 'Não (só pelo botão "Analisar com IA")'], ['on', 'Sim, logo após o envio do documento']] },
     ] },
   { id: 'analytics', title: 'Medição (Google Analytics e Meta Pixel)', group: 'Marketing', help: 'Só é carregada para visitantes que aceitarem os cookies de medição.',
     fields: [

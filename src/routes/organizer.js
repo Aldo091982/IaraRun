@@ -72,7 +72,7 @@ r.get('/empresa', async (req, res) => {
   <section class="card"><h2>${o.person_type === 'pf' ? 'Dados do organizador' : 'Dados da empresa'}</h2><p>${orgDoc(o)} · Origem: ${o.cnpj_source === 'manual' ? 'preenchimento manual (pendente de verificação)' : o.cnpj_source.replace('provider:', 'consulta cadastral — ')}${o.cnpj_status ? ` · Situação cadastral: ${o.cnpj_status}` : ''}</p>
   ${isOwner ? html`<form method="post" action="/organizador/empresa">${csrf(req)}
     <div class="row">${field('legal_name', 'Razão social', { value: o.legal_name, required: true })}${field('trade_name', 'Nome fantasia', { value: o.trade_name, required: true })}</div>
-    <div class="row">${field('city', 'Cidade', { value: a.city, required: true })}${field('state', 'UF', { value: a.state, required: true })}${field('street', 'Endereço', { value: a.street })}</div>
+    <div class="row">${field('zip', 'CEP', { value: a.zip, attrs: `inputmode="numeric" data-mask="cep" data-fill="zip"${require('../lib/cepProvider').enabled() ? ' data-lookup="cep"' : ''}` })}${field('street', 'Endereço', { value: a.street, attrs: 'data-fill="street"' })}${field('city', 'Cidade', { value: a.city, required: true, attrs: 'data-fill="city"' })}${field('state', 'UF', { value: a.state, required: true, attrs: 'data-fill="state"' })}</div>
     <div class="row">${field('support_email', 'E-mail de atendimento', { type: 'email', value: o.support_email, required: true })}${field('support_phone', 'Telefone de atendimento', { value: o.support_phone, required: true })}${field('website', 'Site', { value: o.website })}</div>
     ${field('bio', 'Apresentação', { type: 'textarea', value: o.bio })}
     <button class="btn">Salvar${['correction_requested'].includes(o.status) ? ' e reenviar para verificação' : ''}</button></form>` : html`<p class="muted">Somente o responsável pode alterar dados da empresa.</p>`}</section>
@@ -87,7 +87,8 @@ r.post('/empresa', async (req, res) => {
   if (!b.legal_name || !b.trade_name || !b.city || !b.state) throw new UserError('Preencha razão social, nome fantasia, cidade e UF.');
   if (!isEmail(b.support_email) || !isPhone(b.support_phone)) throw new UserError('Informe e-mail e telefone de atendimento válidos.');
   if (b.website && !isUrl(b.website)) throw new UserError('Site inválido: use https://');
-  const a = { ...json(o.address, {}), city: b.city, state: b.state, street: b.street };
+  const prevAddr = json(o.address, {});
+  const a = { ...prevAddr, city: b.city, state: b.state, street: b.street, zip: b.zip !== undefined ? String(b.zip).replace(/[^\d-]/g, '').slice(0, 9) : (prevAddr.zip || '') };
   const legalChanged = b.legal_name.trim() !== o.legal_name;
   await db.run('UPDATE organizations SET legal_name=?, trade_name=?, address=?, support_email=?, support_phone=?, website=?, bio=?, cnpj_source=CASE WHEN ? THEN \'manual\' ELSE cnpj_source END WHERE id=?',
     b.legal_name.trim(), b.trade_name.trim(), JSON.stringify(a), b.support_email.trim(), b.support_phone.trim(), b.website || null, b.bio || null, legalChanged ? 1 : 0, o.id);
@@ -111,8 +112,9 @@ r.post('/empresa/documentos', require('../lib/guards').upload(5).fields([{ name:
   for (const [kind, name] of [['identity', 'identity'], ['link_proof', 'link_doc']]) {
     const f = checkFile(req.files?.[name]?.[0], ['application/pdf', 'image/png', 'image/jpeg'], 'Documento');
     if (!f) continue;
-    await db.run('INSERT INTO documents(org_id,user_id,kind,storage_key,original_name,mime,size) VALUES(?,?,?,?,?,?,?)', req.org.id, req.user.id, kind, store(f, { isPrivate: true }), f.originalname.slice(0, 120), f.mimetype, f.size);
-    await audit(req, 'document.uploaded', { orgId: req.org.id, entity: 'document', detail: { kind } });
+    const docId = (await db.run('INSERT INTO documents(org_id,user_id,kind,storage_key,original_name,mime,size) VALUES(?,?,?,?,?,?,?)', req.org.id, req.user.id, kind, store(f, { isPrivate: true }), f.originalname.slice(0, 120), f.mimetype, f.size)).lastInsertRowid;
+    await audit(req, 'document.uploaded', { orgId: req.org.id, entity: 'document', entityId: docId, detail: { kind } });
+    require('../lib/docAnalysis').queueAuto(docId);
   }
   res.flash('success', 'Arquivos enviados.');
   res.redirect(303, '/organizador/empresa');

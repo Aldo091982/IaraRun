@@ -28,11 +28,17 @@ const config = {
   publicUploadDir: process.env.PUBLIC_UPLOAD_DIR || path.join(root, 'storage', 'public', env),
   sessionSecret: process.env.SESSION_SECRET || (env === 'production' ? null : 'dev-only-secret-change-me'),
   cnpj: {
-    provider: process.env.CNPJ_PROVIDER || '', // '' (manual) | 'http'
+    // '' (manual) | 'brasilapi' (gratuita, padrão) | 'receitaws' | 'http' (outro fornecedor).
+    // CNPJ_PROVIDER=manual desativa. Nos testes o padrão é manual (sem internet).
+    provider: (process.env.CNPJ_PROVIDER || (env === 'test' ? '' : 'brasilapi')).replace(/^(manual|off|none)$/, ''),
     url: process.env.CNPJ_PROVIDER_URL || '', // ex.: https://fornecedor/v1/cnpj/{cnpj}
     token: process.env.CNPJ_PROVIDER_TOKEN || '',
     name: process.env.CNPJ_PROVIDER_NAME || 'Fornecedor configurado',
   },
+  // Consulta de CEP: 'viacep' (ViaCEP com reserva na BrasilAPI) | '' (desativada). CEP_PROVIDER=off desativa.
+  // Análise de documentos com IA (Anthropic). Desativada por padrão; 'on' ativa.
+  docAi: { enabled: process.env.DOC_AI_ENABLED === 'on' ? 'on' : '', auto: process.env.DOC_AI_AUTO === 'on' ? 'on' : '', apiKey: process.env.ANTHROPIC_API_KEY || '' },
+  cep: { provider: (process.env.CEP_PROVIDER || (env === 'test' ? '' : 'viacep')).replace(/^(manual|off|none)$/, '') },
   mp: {
     accessToken: process.env.MP_ACCESS_TOKEN || '',
     webhookSecret: process.env.MP_WEBHOOK_SECRET || '',
@@ -83,7 +89,7 @@ if (config.isProd && !process.env.DATABASE_URL) throw new Error('DATABASE_URL é
 
 // Valores vindos do ambiente (.env). As integrações salvas pela administração têm prioridade
 // sobre eles; um campo deixado vazio na tela volta a usar o valor do ambiente.
-const INTEGRATION_SECTIONS = ['mp', 'paypal', 'picpay', 'google', 'cnpj', 'mail', 'messaging', 'analytics'];
+const INTEGRATION_SECTIONS = ['mp', 'paypal', 'picpay', 'google', 'cnpj', 'cep', 'docAi', 'mail', 'messaging', 'analytics'];
 config.envBaseline = JSON.parse(JSON.stringify(Object.fromEntries(INTEGRATION_SECTIONS.map((k) => [k, config[k]]).concat([['paymentMethods', config.paymentMethods]]))));
 
 /**
