@@ -710,3 +710,24 @@ body::after { right:0; background:
 @keyframes mascote-lines { 0% { transform:translateX(18px); opacity:0; } 30% { opacity:.9; } 100% { transform:translateX(-26px); opacity:0; } }
 @media (prefers-reduced-motion: reduce) { .mascote img, .mascote .run-shadow, .mascote .run-lines { animation:none; } }
 @media (max-width:760px) { .hero-figure.mascote { width:40vw; right:-3vw; bottom:96px; } .mascote .run-lines { display:none; } }
+
+/* Mascote: corrida mais visível (chão andando sob os pés), versão suave para quem reduz movimento, e pausa */
+.mascote img { animation:mascote-run .46s cubic-bezier(.45,0,.55,1) infinite; }
+@keyframes mascote-run { 0%,100% { transform:translateY(0) rotate(0); } 25% { transform:translateY(-14px) rotate(-2deg); } 50% { transform:translateY(-4px) rotate(-.6deg); } 75% { transform:translateY(-16px) rotate(-2.4deg); } }
+.mascote .run-ground { position:absolute; left:-55%; right:-25%; bottom:-14px; height:28px; pointer-events:none; opacity:.75;
+  background-image:repeating-linear-gradient(90deg, rgba(242,183,5,.75) 0 46px, transparent 46px 110px), repeating-linear-gradient(90deg, rgba(242,183,5,.45) 0 30px, transparent 30px 90px);
+  background-size:110px 4px, 90px 3px; background-position:0 4px, 0 20px; background-repeat:repeat-x;
+  -webkit-mask:linear-gradient(90deg, transparent, #000 25%, #000 75%, transparent); mask:linear-gradient(90deg, transparent, #000 25%, #000 75%, transparent);
+  animation:mascote-ground .46s linear infinite; }
+@keyframes mascote-ground { from { background-position:0 4px, 0 20px; } to { background-position:-110px 4px, -90px 20px; } }
+.mascote .run-lines { animation-duration:.46s; }
+.mascote .run-shadow { animation-duration:.23s; }
+@media (prefers-reduced-motion: reduce) {
+  .mascote img { animation:mascote-soft 2.6s ease-in-out infinite; }
+  .mascote .run-ground, .mascote .run-lines, .mascote .run-shadow { animation:none; }
+}
+@keyframes mascote-soft { 0%,100% { transform:translateY(0); } 50% { transform:translateY(-5px); } }
+.mascote-paused .mascote img, .mascote-paused .mascote .run-ground, .mascote-paused .mascote .run-lines, .mascote-paused .mascote .run-shadow { animation-play-state:paused; }
+.mascote-pause { position:absolute; z-index:2; right:max(16px,calc(50vw - 610px)); bottom:84px; width:44px; height:44px; border-radius:50%; border:1px solid rgba(255,255,255,.35); background:rgba(20,8,26,.55); color:#fff; font-size:.85rem; cursor:pointer; display:grid; place-items:center; }
+.mascote-pause:hover, .mascote-pause:focus-visible { background:rgba(20,8,26,.85); border-color:var(--accent); }
+@media (max-width:760px) { .mascote-pause { bottom:118px; right:10px; } }

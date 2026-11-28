@@ -137,6 +137,14 @@
   window.addEventListener('appinstalled', () => { if (banner) banner.hidden = true; installBtns.forEach((x) => { x.hidden = true; }); });
   if (standalone) document.documentElement.classList.add('is-app');
 
+  // Mascote do banner: botão de pausar/retomar a animação (lembrado neste navegador)
+  const mPause = $("[data-mascote-pause]");
+  if (mPause) {
+    const hero = mPause.closest(".hero");
+    const setPaused = (p) => { hero.classList.toggle("mascote-paused", p); mPause.setAttribute("aria-pressed", String(p)); mPause.setAttribute("aria-label", p ? "Retomar animação do mascote" : "Pausar animação do mascote"); mPause.title = p ? "Retomar animação" : "Pausar animação"; mPause.textContent = p ? "▶" : "❚❚"; };
+    setPaused(store.get("mascote-paused") === "1");
+    mPause.addEventListener("click", () => { const p = !hero.classList.contains("mascote-paused"); setPaused(p); store.set("mascote-paused", p ? "1" : "0"); });
+  }
   // Números da plataforma: sobem até o valor quando aparecem na tela (o valor final já vem no HTML)
   const counters = $$('[data-count]');
   if (counters.length && 'IntersectionObserver' in window && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
