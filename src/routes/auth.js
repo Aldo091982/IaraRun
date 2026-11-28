@@ -34,6 +34,7 @@ function throttle(key) {
 function signupForm(req, { values = {}, errors = [] } = {}) {
   const org = req.query.perfil === 'organizador' || values.perfil === 'organizador';
   return html`<section class="card narrow"><h1>${org ? 'Criar conta de organizador' : 'Criar conta'}</h1>
+  <p class="free-note"><strong>O cadastro na plataforma é gratuito.</strong> Cada evento define sua inscrição: gratuita, por doação de alimento ou com taxa, conforme o evento e a empresa organizadora.</p>
   <p>${org ? 'Primeiro criamos seu acesso pessoal (responsável pela empresa). Depois você cadastra a empresa — se já for atleta, use a mesma conta.' : 'Com uma única conta você se inscreve em provas e, se quiser, também organiza eventos.'}</p>
   ${errorsBox(errors)}
   ${googleButton(req, { perfil: org ? 'organizador' : '' })}

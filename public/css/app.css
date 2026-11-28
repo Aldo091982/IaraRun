@@ -771,3 +771,16 @@ body::after { right:0; background:
 
 /* Crédito do desenvolvedor no rodapé */
 .footer-credit { margin-top:10px; font-size:.85rem; opacity:.85; }
+
+/* Cadastro gratuito e tipos de inscrição */
+.free-band { margin:8px 0 34px; background:var(--surface); border-radius:6px; box-shadow:var(--shadow); border-left:6px solid var(--accent); overflow:hidden; }
+.free-band-in { padding:18px 20px; }
+.free-band h2 { margin:0 0 .3em; font-style:italic; font-weight:900; text-transform:uppercase; font-size:1.15rem; }
+.free-band p { margin:0 0 12px; color:var(--muted); }
+.free-types { list-style:none; margin:0; padding:0; display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr)); gap:10px; }
+.free-types li { background:var(--surface-2); border-radius:6px; padding:10px 12px; border-bottom:3px solid var(--accent); display:flex; flex-direction:column; gap:2px; }
+.free-types li:nth-child(2) { border-bottom-color:var(--mangueira, #1f6b3a); }
+.free-types li:nth-child(3) { border-bottom-color:var(--terracota, #b5532a); }
+.free-types strong { font-size:1rem; }
+.free-types span { color:var(--muted); font-size:.9rem; }
+.free-note { background:var(--primary-soft); border-left:4px solid var(--accent); border-radius:4px; padding:10px 14px; margin:0 0 16px; }
