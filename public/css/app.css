@@ -735,3 +735,7 @@ body::after { right:0; background:
 /* Botão de pausa do mascote: invisível para o mouse, aparece só ao navegar pelo teclado (acessibilidade) */
 .mascote-pause { opacity:0; pointer-events:none; }
 .mascote-pause:focus-visible { opacity:1; pointer-events:auto; }
+
+/* Mascote estático (sem animação): só sombra e linhas de velocidade paradas */
+.mascote img, .mascote .run-shadow, .mascote .run-lines { animation:none !important; transform:none; }
+.mascote .run-lines { opacity:.85; }
