@@ -739,3 +739,6 @@ body::after { right:0; background:
 /* Mascote estático (sem animação): só sombra e linhas de velocidade paradas */
 .mascote img, .mascote .run-shadow, .mascote .run-lines { animation:none !important; transform:none; }
 .mascote .run-lines { opacity:.85; }
+
+/* Resultado de teste dentro do cartão da integração */
+.alert.alert-inline { margin:12px 0 4px; }

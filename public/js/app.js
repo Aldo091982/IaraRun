@@ -145,6 +145,18 @@
     setPaused(store.get("mascote-paused") === "1");
     mPause.addEventListener("click", () => { const p = !hero.classList.contains("mascote-paused"); setPaused(p); store.set("mascote-paused", p ? "1" : "0"); });
   }
+  // Integrações: o resultado de um teste aparece dentro do cartão testado (a página volta rolada até ele)
+  if (/^#int-[\w-]+$/.test(location.hash)) {
+    const card = document.getElementById(location.hash.slice(1));
+    const alerts = Array.from(document.querySelectorAll('main > .alert'));
+    if (card && alerts.length) {
+      card.open = true;
+      const box = card.querySelector('.test-form') || card.lastElementChild;
+      alerts.forEach((a) => { a.classList.add('alert-inline'); box.parentNode.insertBefore(a, box.nextSibling); });
+      setTimeout(() => { alerts[0].scrollIntoView({ block: 'center' }); alerts[0].setAttribute('tabindex', '-1'); alerts[0].focus({ preventScroll: true }); }, 50);
+    }
+  }
+
   // Números da plataforma: sobem até o valor quando aparecem na tela (o valor final já vem no HTML)
   const counters = $$('[data-count]');
   if (counters.length && 'IntersectionObserver' in window && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
