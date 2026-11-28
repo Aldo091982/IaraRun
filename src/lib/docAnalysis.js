@@ -1,19 +1,24 @@
 'use strict';
 /**
- * Análise de documentos com IA (Claude, da Anthropic).
+ * Análise de documentos com IA (função "Análise de documentos" da Central de IA).
  *
- * - Desativada por padrão. Só roda com a integração "Análise de documentos com IA" ativada e chave configurada.
- * - A IA apenas LÊ o documento e devolve os campos extraídos em JSON estruturado.
+ * - Desativada por padrão. Só roda com a função ativada e um provedor pronto (principal ou reserva:
+ *   Claude, OpenAI, Gemini ou compatível com OpenAI — este último só para imagens).
+ * - A IA apenas LÊ o documento e devolve os campos extraídos em JSON estruturado (src/lib/ai.js).
  *   A COMPARAÇÃO com os dados digitados é feita aqui, no nosso código.
  * - O resultado é uma sugestão: nunca aprova nem recusa documento ou conta.
- * - Cada envio à IA é um acesso ao documento e fica registrado no log de auditoria (document.ai_sent).
+ * - Cada envio a um provedor é um acesso ao documento e fica registrado no log de auditoria
+ *   (document.ai_sent, com provedor e modelo), imediatamente antes do envio.
+ * - Limite mensal por organização: configurado na Central de IA.
  */
 const fs = require('node:fs');
 const db = require('../db');
 const config = require('../config');
+const ai = require('./ai');
 const { audit } = require('./core');
 const { digits } = require('./docs');
 
+ai.registerConsumer('doc_analysis', 'Verificação de documentos dos organizadores (Administração › Organizadores)');
 const MODEL = 'claude-opus-5-5';
 const TIMEOUT_MS = 60_000;
 const DOC_TYPES = ['CNH', 'RG', 'CIN', 'passaporte', 'cartão CNPJ', 'contrato social', 'outro', 'ilegível'];
@@ -42,26 +47,20 @@ Apenas leia o documento. Não julgue se ele é autêntico nem compare com outros
 - legibilidade: boa, regular ou ruim.
 - sinais_problema: lista curta (no máximo 5) em português, por exemplo "documento vencido", "recorte ou edição aparente", "foto de tela", "documento parcialmente coberto". Lista vazia se não houver.`;
 
-// ---------- cliente (injetável nos testes) ----------
-let clientFactory = null;
-function setClientFactory(fn) { clientFactory = fn; }
-function makeClient() {
-  if (clientFactory) return clientFactory(config.docAi.apiKey);
-  const Anthropic = require('@anthropic-ai/sdk');
-  return new Anthropic({ apiKey: config.docAi.apiKey, timeout: TIMEOUT_MS, maxRetries: 1 });
-}
-const enabled = () => config.docAi.enabled === 'on' && !!config.docAi.apiKey;
-const autoEnabled = () => enabled() && config.docAi.auto === 'on';
+// ---------- cliente (injetável nos testes): repassado ao adaptador da Anthropic da Central de IA ----------
+function setClientFactory(fn) { ai.setDeps({ anthropicFactory: fn }); }
+const enabled = () => ai.featureReady('doc_analysis');
+const autoEnabled = () => enabled() && config.ai.fn.doc_analysis.auto === 'on';
+/** Modelo do provedor principal (para registro quando nenhuma chamada chegou a ser feita). */
+const plannedModel = () => { const p = ai.chainFor('doc_analysis').find(ai.isActive); return p ? config.ai[p].model : MODEL; };
 
-function friendlyError(e) {
-  let Anthropic = null; try { Anthropic = require('@anthropic-ai/sdk'); } catch { /* sem SDK */ }
-  if (Anthropic && e instanceof Anthropic.AuthenticationError) return 'Chave da API da Anthropic inválida ou revogada.';
-  if (Anthropic && e instanceof Anthropic.RateLimitError) return 'Limite de uso da API atingido. Tente novamente em alguns minutos.';
-  if (Anthropic && e instanceof Anthropic.APIConnectionTimeoutError) return 'A análise excedeu o tempo limite (60 s).';
-  if (Anthropic && e instanceof Anthropic.APIConnectionError) return 'Sem conexão com a API da Anthropic.';
-  if (Anthropic && e instanceof Anthropic.APIError) return `A API da Anthropic recusou a chamada (HTTP ${e.status ?? '?'}).`;
-  return 'Falha inesperada na análise.';
-}
+// Mensagens específicas deste uso para os motivos genéricos da Central de IA
+const NOT_ANALYZED = {
+  refusal: 'O modelo se recusou a analisar este documento.',
+  max_tokens: 'Resposta incompleta (limite de tamanho atingido).',
+  invalid_output: 'Resposta da IA em formato inesperado.',
+};
+const NOT_ANALYZED_KINDS = new Set(['refusal', 'max_tokens', 'invalid_output', 'limit', 'unsupported', 'disabled', 'not_configured']);
 
 // ---------- comparação (nosso código, não a IA) ----------
 const normName = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/[^A-Z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -94,30 +93,32 @@ function summarize(r) {
   return parts.join(' ');
 }
 
-/** Envia o arquivo à IA e compara. Nunca lança: devolve { status: done | not_analyzed | error, ... }. */
-async function analyze({ buffer, mime, expected }) {
-  const kind = MEDIA[mime];
-  if (!kind) return { status: 'not_analyzed', reason: 'Formato de arquivo não suportado pela análise.' };
-  const block = { type: kind, source: { type: 'base64', media_type: mime, data: Buffer.from(buffer).toString('base64') } };
-  let resp;
+/**
+ * Envia o arquivo à IA e compara. Nunca lança: devolve { status: done | not_analyzed | error, ... }.
+ * orgId aplica o limite mensal da organização; onAttempt roda antes de cada envio a um provedor.
+ */
+async function analyze({ buffer, mime, expected, orgId = null, onAttempt } = {}) {
+  if (!MEDIA[mime]) return { status: 'not_analyzed', reason: 'Formato de arquivo não suportado pela análise.' };
+  let out;
   try {
-    resp = await makeClient().messages.create({
-      model: MODEL, max_tokens: 4000,
-      messages: [{ role: 'user', content: [block, { type: 'text', text: PROMPT }] }],
-      output_config: { format: { type: 'json_schema', schema: SCHEMA } },
-    }, { timeout: TIMEOUT_MS });
-  } catch (e) { return { status: 'error', reason: friendlyError(e) }; }
-  if (resp.stop_reason === 'refusal') return { status: 'not_analyzed', reason: 'O modelo se recusou a analisar este documento.' };
-  if (resp.stop_reason === 'max_tokens') return { status: 'not_analyzed', reason: 'Resposta incompleta (limite de tamanho atingido).' };
-  let data;
-  try { data = JSON.parse((resp.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('')); }
-  catch { return { status: 'not_analyzed', reason: 'Resposta da IA em formato inesperado.' }; }
+    out = await ai.generateJSON({
+      feature: 'doc_analysis', prompt: PROMPT, schema: SCHEMA, maxTokens: 16000, timeoutMs: TIMEOUT_MS, orgId, onAttempt,
+      files: [{ mime, base64: Buffer.from(buffer).toString('base64'), name: mime === 'application/pdf' ? 'documento.pdf' : 'documento' }],
+    });
+  } catch (e) {
+    if (!(e instanceof ai.AIError)) return { status: 'error', reason: 'Falha inesperada na análise.' };
+    const single = (e.attempts || []).filter((a) => !a.ok).length <= 1;
+    const reason = single ? (NOT_ANALYZED[e.kind] || e.message) : e.summary || e.message;
+    return { status: NOT_ANALYZED_KINDS.has(e.kind) ? 'not_analyzed' : 'error', reason, provider: e.provider || null, model: e.model || null };
+  }
+  const data = out.data;
   const r = {
     status: 'done',
     tipo_documento: DOC_TYPES.includes(data.tipo_documento) ? data.tipo_documento : 'outro',
     campos: Object.fromEntries(FIELDS.map((f) => [f, data.campos?.[f] ?? null])),
     legibilidade: ['boa', 'regular', 'ruim'].includes(data.legibilidade) ? data.legibilidade : 'ruim',
     sinais_problema: (Array.isArray(data.sinais_problema) ? data.sinais_problema : []).map(String).slice(0, 5),
+    provider: out.provider, model: out.model, used_fallback: out.usedFallback,
   };
   r.comparison = compare(expected, r.campos);
   r.summary = summarize(r);
@@ -136,7 +137,7 @@ async function expectedFor(doc) {
 
 /** Analisa um documento salvo, grava em document_analyses e registra o acesso. */
 async function runForDocument(docId, { req = null, userId = null, auto = false } = {}) {
-  if (!enabled()) return { status: 'not_analyzed', reason: 'Integração de análise com IA desativada.', skipped: true };
+  if (!enabled()) return { status: 'not_analyzed', reason: 'Função "Análise de documentos" desativada ou sem provedor pronto na Central de IA.', skipped: true };
   const doc = await db.one('SELECT * FROM documents WHERE id=?', docId);
   if (!doc) return { status: 'not_analyzed', reason: 'Documento não encontrado.', skipped: true };
   const { privatePath } = require('./guards');
@@ -144,10 +145,12 @@ async function runForDocument(docId, { req = null, userId = null, auto = false }
   let result;
   if (!fs.existsSync(p)) result = { status: 'not_analyzed', reason: 'Arquivo indisponível.' };
   else {
-    await audit(req, 'document.ai_sent', { orgId: doc.org_id, entity: 'document', entityId: doc.id, userId: userId ?? undefined, detail: { provider: 'anthropic', model: MODEL, auto } });
-    result = await analyze({ buffer: fs.readFileSync(p), mime: doc.mime, expected: await expectedFor(doc) });
+    // cada envio a um provedor (principal e, se preciso, reserva) é um acesso ao documento
+    const onAttempt = ({ provider, model, attempt }) => audit(req, 'document.ai_sent', { orgId: doc.org_id, entity: 'document', entityId: doc.id, userId: userId ?? undefined, detail: { provider, model, auto, attempt } });
+    // o nome original do arquivo não vai ao provedor (pode conter dados pessoais): só o conteúdo
+    result = await analyze({ buffer: fs.readFileSync(p), mime: doc.mime, expected: await expectedFor(doc), orgId: doc.org_id, onAttempt });
   }
-  await db.run('INSERT INTO document_analyses(document_id,status,result,model,created_by) VALUES(?,?,?,?,?)', doc.id, result.status, JSON.stringify(result), MODEL, userId ?? req?.user?.id ?? null);
+  await db.run('INSERT INTO document_analyses(document_id,status,result,model,created_by) VALUES(?,?,?,?,?)', doc.id, result.status, JSON.stringify(result), result.model || plannedModel(), userId ?? req?.user?.id ?? null);
   return result;
 }
 
@@ -159,12 +162,10 @@ function queueAuto(docIds) {
   }
 }
 
-/** Chamada mínima para o botão "Testar" da integração. */
+/** Chamada mínima ao provedor principal da função (compatibilidade; a Central de IA testa cada provedor). */
 async function testConnection() {
-  if (!config.docAi.apiKey) throw new Error('Informe a chave da API da Anthropic.');
-  try {
-    await makeClient().messages.create({ model: MODEL, max_tokens: 16, messages: [{ role: 'user', content: 'Responda apenas: ok' }] }, { timeout: TIMEOUT_MS });
-  } catch (e) { throw new Error(friendlyError(e)); }
+  const p = ai.chainFor('doc_analysis')[0] || 'anthropic';
+  try { await ai.testProvider(p); } catch (e) { throw new Error(e.message); }
 }
 
 module.exports = { MODEL, SCHEMA, FIELD_LABEL, enabled, autoEnabled, analyze, compare, normName, isoDate, runForDocument, queueAuto, testConnection, setClientFactory };

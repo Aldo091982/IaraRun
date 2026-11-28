@@ -7,7 +7,8 @@ const { publishChecklist, isPaidEvent } = require('../lib/events');
 const { audit, settings } = require('../lib/core');
 const { requireOrg, upload, checkFile, store, csrfAfterMultipart } = require('../lib/guards');
 const { csrf, field, steps, badge, table, tip, errorsBox, empty } = require('../views/layout');
-const { suggestFromRegulation } = require('../lib/aiAssist');
+const aiAssist = require('../lib/aiAssist');
+const ai = require('../lib/ai');
 const kitStock = require('../lib/kitStock');
 const youtube = require('../lib/youtube');
 
@@ -137,8 +138,9 @@ async function stepForm(req, ev, step, extra = {}) {
       <div class="row">${field('change_deadline_local', 'Prazo para alterações e cancelamentos', { type: 'datetime-local', value: utcToZonedInput(v.change_deadline_utc, v.timezone) })}${field('change_fee', 'Taxa por alteração (R$, 0 = grátis)', { value: centsToInput(v.change_fee_cents) })}</div>
       ${field('allow_modality_change', 'Permitir troca de modalidade/distância', { type: 'checkbox', value: v.allow_modality_change })}${field('allow_shirt_change', 'Permitir troca de tamanho de camiseta', { type: 'checkbox', value: v.allow_shirt_change })}${field('allow_transfer', 'Permitir transferência de titularidade', { type: 'checkbox', value: v.allow_transfer })}
       ${nav}</form>
-      <section class="card"><h2>Assistente de conteúdo (opcional)</h2><p>Gera sugestões de blocos da página <strong>somente</strong> a partir do regulamento salvo. Nada é publicado sem sua revisão.</p>
-      <form method="post" action="/organizador/eventos/${ev.id}/assistente">${csrf(req)}<button class="btn btn-ghost btn-sm" ${v.regulation ? '' : 'disabled'}>Sugerir textos a partir do regulamento</button></form>${extra.ai || ''}</section>
+      <section class="card" id="assistente"><h2>Assistente de conteúdo (opcional)</h2><p>Gera sugestões de descrição, perguntas frequentes, retirada de kits e percurso <strong>somente</strong> a partir do regulamento salvo. O que não estiver no regulamento fica em branco para você completar. Nada é publicado sem sua revisão.</p>
+      <p class="muted">${ai.featureReady('content') && req.org.status === 'active' ? 'Usa inteligência artificial (configurada pela administração da plataforma): o texto do regulamento é enviado ao provedor de IA para gerar as sugestões.' : ai.featureReady('content') ? 'Sem inteligência artificial por enquanto (ela fica disponível depois que a plataforma verificar e ativar a sua organização): seleciona trechos do próprio regulamento por palavras-chave.' : 'Sem inteligência artificial: seleciona trechos do próprio regulamento por palavras-chave.'}</p>
+      <form method="post" action="/organizador/eventos/${ev.id}/assistente" ${ai.featureReady('content') && req.org.status === 'active' ? raw('data-busy="Gerando com IA… pode levar até 2 minutos. Não feche a página."') : ''}>${csrf(req)}<button class="btn btn-ghost btn-sm" ${v.regulation ? '' : 'disabled'}>Sugerir textos a partir do regulamento</button>${ai.featureReady('content') && req.org.status === 'active' ? html`<p class="hint busy-hint" data-busy-status aria-live="polite">Pode levar até 2 minutos.</p>` : ''}</form>${extra.ai || ''}</section>
       <h2>Questionário personalizado</h2>${tip('Pergunte apenas o necessário e informe a finalidade. As respostas ficam restritas à equipe autorizada.')}
       ${itemsTable(req, ev, 'question', ['Pergunta', 'Finalidade', 'Tipo', 'Modalidade', 'Obrigatória'], qs.map((q) => ({ id: q.id, cells: [q.label, q.purpose || '—', { text: 'Texto', select: `Seleção (${json(q.options, []).join(', ')})`, checkbox: 'Confirmação' }[q.type], q.mn || 'Todas', q.required ? 'Sim' : 'Não'] })))}
       ${sub('question', html`<div class="row">${field('label', 'Pergunta', { required: true, id: 'q-l' })}${field('purpose', 'Finalidade (exibida ao atleta)', { required: true, id: 'q-p' })}</div><div class="row">${field('type', 'Tipo', { options: [['text', 'Texto'], ['select', 'Seleção'], ['checkbox', 'Confirmação (sim)']], id: 'q-t' })}${field('options', 'Opções (seleção, separadas por vírgula)', { id: 'q-o' })}${field('modality_id', 'Modalidade', { options: modOpts, id: 'q-m' })}</div>${field('required', 'Obrigatória', { type: 'checkbox', id: 'q-r' })}`)}`;
@@ -148,7 +150,8 @@ async function stepForm(req, ev, step, extra = {}) {
       return html`<form method="post" action="${action}" novalidate>${csrf(req)}
       ${field('kit_pickup_info', 'Retirada dos kits: locais, datas, horários e documentos exigidos', { type: 'textarea', value: v.kit_pickup_info, required: true })}
       ${field('allow_third_party_pickup', 'Permitir retirada por terceiros (com registro de nome e documento)', { type: 'checkbox', value: v.allow_third_party_pickup })}
-      <div class="row">${field('support_email', 'E-mail de atendimento do evento', { type: 'email', value: v.support_email, required: true })}${field('support_phone', 'Telefone de atendimento do evento', { value: v.support_phone, required: true })}</div>${nav}</form>
+      <div class="row">${field('support_email', 'E-mail de atendimento do evento', { type: 'email', value: v.support_email, required: true })}${field('support_phone', 'Telefone de atendimento do evento', { value: v.support_phone, required: true })}</div>
+      ${field('faq_text', 'Perguntas frequentes (opcional)', { type: 'textarea', rows: 8, value: aiAssist.formatFaq(aiAssist.faqOf(v)), placeholder: 'P: Qual a idade mínima?\nR: 16 anos, com autorização do responsável.\n\nP: Posso retirar o kit de outra pessoa?\nR: Sim, com o documento do atleta.', hint: `Aparecem na página do evento e ajudam o atendente virtual. Comece a pergunta com "P:" e a resposta com "R:"; separe cada par com uma linha em branco. Até ${aiAssist.FAQ_MAX} perguntas. Para apagar, remova o par.` })}${nav}</form>
       <h2>Pontos de retirada</h2>${itemsTable(req, ev, 'point', ['Ponto'], pts.map((p) => ({ id: p.id, cells: [p.name] })))}${sub('point', field('name', 'Nome do ponto (ex.: Loja Centro — Balcão 1)', { required: true, id: 'pt-n' }))}`;
     }
     case 8: {
@@ -199,7 +202,10 @@ r.post('/eventos/:id/editar', upload(3).fields([{ name: 'cover', maxCount: 1 }, 
   else if (step === 6) {
     Object.assign(set, { change_policy: b.change_policy || null, cancel_policy: b.cancel_policy || null, change_deadline_utc: zonedToUtc(b.change_deadline_local, ev.timezone), change_fee_cents: toCents(b.change_fee), allow_modality_change: b.allow_modality_change ? 1 : 0, allow_shirt_change: b.allow_shirt_change ? 1 : 0, allow_transfer: b.allow_transfer ? 1 : 0 });
     if ((b.regulation || '') !== (ev.regulation || '')) { set.regulation = b.regulation || null; set.regulation_version = ev.regulation_version + 1; }
-  } else if (step === 7) Object.assign(set, { kit_pickup_info: b.kit_pickup_info || null, allow_third_party_pickup: b.allow_third_party_pickup ? 1 : 0, support_email: b.support_email || null, support_phone: b.support_phone || null });
+  } else if (step === 7) {
+    Object.assign(set, { kit_pickup_info: b.kit_pickup_info || null, allow_third_party_pickup: b.allow_third_party_pickup ? 1 : 0, support_email: b.support_email || null, support_phone: b.support_phone || null });
+    if (b.faq_text !== undefined) { const list = aiAssist.parseFaq(b.faq_text); set.faq = list.length ? JSON.stringify(list) : null; }
+  }
   else if (step === 8) Object.assign(set, { fee_payer: b.fee_payer === 'organizer' ? 'organizer' : 'athlete', reservation_minutes: Math.max(5, Math.min(120, Number(b.reservation_minutes) || 15)), allow_duplicate: b.allow_duplicate ? 1 : 0 });
   const next = b.acao === 'avancar' ? Math.min(9, step + 1) : step;
   set.wizard_step = Math.max(ev.wizard_step, next); set.updated_at = nowIso();
@@ -337,7 +343,7 @@ r.post('/eventos/:id/status', async (req, res) => {
 r.post('/eventos/:id/duplicar', async (req, res) => {
   const ev = await loadEv(req);
   const id = await db.tx(async () => {
-    const cols = ['name', 'description', 'sport', 'timezone', 'venue', 'address', 'city', 'state', 'route_info', 'route_url', 'cover_path', 'share_banner_path', 'share_text', 'regulation', 'change_policy', 'cancel_policy', 'allow_transfer', 'allow_modality_change', 'allow_shirt_change', 'change_fee_cents', 'kit_pickup_info', 'support_phone', 'support_email', 'fee_percent', 'fee_payer', 'reservation_minutes', 'allow_duplicate', 'capacity', 'ranking_basis', 'review_days', 'allow_third_party_pickup'];
+    const cols = ['name', 'description', 'sport', 'timezone', 'venue', 'address', 'city', 'state', 'route_info', 'route_url', 'cover_path', 'share_banner_path', 'share_text', 'regulation', 'change_policy', 'cancel_policy', 'allow_transfer', 'allow_modality_change', 'allow_shirt_change', 'change_fee_cents', 'kit_pickup_info', 'faq', 'support_phone', 'support_email', 'fee_percent', 'fee_payer', 'reservation_minutes', 'allow_duplicate', 'capacity', 'ranking_basis', 'review_days', 'allow_third_party_pickup'];
     const vals = cols.map((c) => (c === 'name' ? `${ev.name} (cópia)` : ev[c]));
     const nid = Number((await db.run(`INSERT INTO events(org_id,slug,status,wizard_step,regulation_version,${cols.join(',')}) VALUES(?,?,'draft',1,0,${cols.map(() => '?').join(',')})`, req.org.id, await uniqueSlug(`${ev.name} copia`), ...vals)).lastInsertRowid);
     const modMap = {};
@@ -358,24 +364,38 @@ r.post('/eventos/:id/duplicar', async (req, res) => {
 });
 
 // Assistente de conteúdo: sugestões ficam em rascunho até aprovação explícita
+// Com a função "Assistente de conteúdo" ativa na Central de IA, a IA lê só o regulamento salvo; sem ela, extração por regras.
+const MISSING_HINT = 'Não encontrado no regulamento — complete manualmente.';
 r.post('/eventos/:id/assistente', async (req, res) => {
   const ev = await loadEv(req);
-  const sug = await suggestFromRegulation(ev.regulation || '');
-  const block = html`<div class="ai-box"><p>${badge(sug.source === 'llm' ? 'Sugestão gerada por IA — revise' : 'Extração automática do regulamento — revise', 'info')}</p>
-    ${sug.missing.length ? html`<div class="alert alert-warn">Não encontrado no regulamento: ${sug.missing.join(', ')}. Complete manualmente; o assistente não inventa informações.</div>` : ''}
+  if (!String(ev.regulation || '').trim()) throw new UserError('Salve o regulamento antes de pedir sugestões.');
+  const sug = await aiAssist.suggestContent(ev, { orgId: req.org.id, allowAi: req.org.status === 'active' });
+  const llm = sug.source === 'llm';
+  if (llm) await audit(req, 'event.ai_content_suggested', { orgId: req.org.id, entity: 'event', entityId: ev.id, detail: { provider: sug.provider, model: sug.model, regulation_version: ev.regulation_version, missing: sug.missing } });
+  const miss = (label) => sug.missing.includes(label);
+  const block = html`<div class="ai-box" role="region" aria-label="Sugestões do assistente"><p>${badge(llm ? 'Sugestão gerada por IA — revise' : 'Extração automática do regulamento — revise', 'info')}${llm ? html` <span class="muted">${sug.providerLabel} · feita só a partir do regulamento salvo (versão ${String(ev.regulation_version || 0)})</span>` : ''}</p>
+    ${sug.aiError ? html`<div class="alert alert-warn">Não foi possível usar a inteligência artificial agora. ${sug.aiError} Abaixo, a extração automática de trechos do regulamento.</div>` : ''}
+    ${sug.truncated ? html`<div class="alert alert-info">O regulamento é muito longo: só o começo foi lido pela IA. Confira as informações do restante.</div>` : ''}
+    ${sug.missing.length ? html`<div class="alert alert-warn"><strong>Não encontrado no regulamento — complete manualmente:</strong> ${sug.missing.join(', ')}. O assistente não inventa informações.</div>` : ''}
+    ${sug.warnings?.length ? html`<div class="alert alert-warn"><strong>Confira antes de aplicar:</strong> estas sugestões citam números que não aparecem no regulamento — ${sug.warnings.map((w) => `${w.field}: ${w.numbers.join(', ')}`).join(' · ')}. Corrija ou apague o trecho.</div>` : ''}
     <form method="post" action="/organizador/eventos/${ev.id}/assistente/aplicar">${csrf(req)}
-    ${field('description', 'Descrição sugerida', { type: 'textarea', value: sug.description, rows: 5, id: 'ai-desc' })}
-    ${field('route_info', 'Percurso sugerido', { type: 'textarea', value: sug.route_info, id: 'ai-route' })}
-    ${field('kit_pickup_info', 'Retirada de kits sugerida', { type: 'textarea', value: sug.kit_pickup_info, id: 'ai-kit' })}
-    <p class="muted">Programação e premiação identificadas: ${sug.schedule || '—'} / ${sug.awards || '—'}</p>
+    ${field('description', 'Descrição sugerida', { type: 'textarea', value: sug.description, rows: 5, id: 'ai-desc', hint: miss(llm ? 'descrição do evento' : 'descrição geral') ? MISSING_HINT : '' })}
+    ${llm ? field('faq_text', 'Perguntas frequentes sugeridas', { type: 'textarea', value: aiAssist.formatFaq(sug.faq), rows: 8, id: 'ai-faq', hint: miss('perguntas frequentes') ? MISSING_HINT : 'Formato "P: pergunta" e "R: resposta", com linha em branco entre os pares. Ao aplicar, entram junto das perguntas já publicadas (sem repetir); edite ou apague as que não quiser.' }) : ''}
+    ${field('route_info', 'Percurso sugerido', { type: 'textarea', value: sug.route_info, id: 'ai-route', hint: miss('percurso') ? MISSING_HINT : '' })}
+    ${field('kit_pickup_info', 'Retirada de kits sugerida', { type: 'textarea', value: sug.kit_pickup_info, id: 'ai-kit', hint: miss('retirada de kits') ? MISSING_HINT : '' })}
+    ${llm ? '' : html`<p class="muted">Programação e premiação identificadas: ${sug.schedule || '—'} / ${sug.awards || '—'}</p>`}
+    <p class="hint">Campos deixados em branco não alteram o evento.</p>
     <button class="btn btn-sm">Aprovar e aplicar ao rascunho</button> <a href="/organizador/eventos/${ev.id}/editar?etapa=6">Descartar</a></form></div>`;
   res.page({ title: 'Assistente de conteúdo', wide: true, body: html`<section class="card wizard"><p><a href="/organizador/eventos/${ev.id}/editar?etapa=6">← Voltar ao regulamento</a></p>${await stepForm(req, ev, 6, { ai: block })}</section>` });
 });
 r.post('/eventos/:id/assistente/aplicar', async (req, res) => {
   const ev = await loadEv(req); const b = req.body;
-  await db.run('UPDATE events SET description=COALESCE(NULLIF(?,\'\'),description), route_info=COALESCE(NULLIF(?,\'\'),route_info), kit_pickup_info=COALESCE(NULLIF(?,\'\'),kit_pickup_info), updated_at=? WHERE id=?', b.description || '', b.route_info || '', b.kit_pickup_info || '', nowIso(), ev.id);
-  await audit(req, 'event.ai_content_approved', { orgId: req.org.id, entity: 'event', entityId: ev.id });
-  res.flash('success', 'Textos aprovados aplicados ao evento. Revise as etapas 1, 2 e 7.');
+  const faqAdd = aiAssist.parseFaq(b.faq_text);
+  const faq = faqAdd.length ? JSON.stringify(aiAssist.mergeFaq(aiAssist.faqOf(ev), faqAdd)) : '';
+  await db.run('UPDATE events SET description=COALESCE(NULLIF(?,\'\'),description), route_info=COALESCE(NULLIF(?,\'\'),route_info), kit_pickup_info=COALESCE(NULLIF(?,\'\'),kit_pickup_info), faq=COALESCE(NULLIF(?,\'\'),faq), updated_at=? WHERE id=?', b.description || '', b.route_info || '', b.kit_pickup_info || '', faq, nowIso(), ev.id);
+  const fields = ['description', 'route_info', 'kit_pickup_info'].filter((k) => String(b[k] || '').trim());
+  await audit(req, 'event.ai_content_approved', { orgId: req.org.id, entity: 'event', entityId: ev.id, detail: { fields, faq: faqAdd.length } });
+  res.flash('success', `Textos aprovados aplicados ao evento. Revise as etapas 1, 2 e 7${faqAdd.length ? ' (perguntas frequentes na etapa 7)' : ''}.`);
   res.redirect(303, `/organizador/eventos/${ev.id}/editar?etapa=1`);
 });
 

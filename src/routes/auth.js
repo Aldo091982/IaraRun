@@ -140,6 +140,20 @@ r.get('/contexto/:ctx', requireUser, async (req, res) => {
 });
 r.post('/privacidade/cookies', (req, res) => { res.setCookie('cookie_consent', req.body.choice === 'all' ? 'all' : 'essential', { maxAge: 180 * 864e5 }); res.back('/'); });
 
+/** Política de Privacidade: uso de provedores de IA (o que é enviado, para quê e que é opcional). */
+function privacyAi() {
+  const ai = require('../lib/ai');
+  const on = ai.FEATURE_IDS.filter(ai.featureReady);
+  const used = [...new Set(on.flatMap((f) => ai.chainFor(f).filter(ai.isActive)))].map(ai.providerLabel);
+  return html`<h2>Uso de inteligência artificial (IA)</h2>
+  <p>Algumas funções da plataforma podem contar com fornecedores de inteligência artificial contratados pela administração: Anthropic (Claude), OpenAI, Google (Gemini) ou outro serviço compatível. Essas funções são opcionais e só funcionam quando ativadas pela administração; sem elas, tudo continua sendo feito manualmente pelas pessoas responsáveis. Os fornecedores atuam como operadores, recebem apenas o necessário para cada tarefa e podem processar os dados fora do Brasil. A plataforma não envia senhas nem dados de pagamento a esses fornecedores. O registro de uso de cada chamada guarda só a data, a função, o fornecedor e o resultado; textos gerados só ficam guardados nos casos descritos abaixo.</p>
+  <ul>
+    <li><strong>Análise de documentos por fornecedor de inteligência artificial:</strong> a conferência dos documentos enviados por organizadores (documento de identidade, cartão CNPJ ou contrato social) pode contar com a leitura automática do arquivo pelo fornecedor, apenas para extrair os dados impressos, que são comparados pela plataforma com os dados informados no cadastro. O resultado é só uma sugestão para a equipe de verificação: nenhuma aprovação ou recusa é feita automaticamente. Cada envio fica registrado no histórico de acessos ao documento.</li>
+    <li><strong>Assistente de conteúdo e agente de divulgação:</strong> recebem os textos e dados do evento informados pelo organizador (nome, data, local, regulamento) para sugerir textos. Dados pessoais de atletas não são enviados para gerar esses textos. Todo texto gerado é marcado como gerado por IA e só é publicado ou enviado depois de revisado e autorizado por uma pessoa. Os rascunhos do agente de divulgação ficam guardados na conta do organizador até ele os excluir.</li>
+    <li><strong>Atendente virtual:</strong> quando o organizador o liga no evento, recebe a pergunta digitada e as informações publicadas do evento para sugerir uma resposta, sempre com a opção de falar com uma pessoa. CPF, e-mail e telefone digitados na pergunta são removidos antes do envio. Perguntas e respostas ficam guardadas por até 90 dias, sem nome, e-mail ou outro dado que identifique quem perguntou, para o organizador melhorar as informações do evento. Se você escolher "Falar com o organizador", o seu e-mail e a sua mensagem são enviados à organização do evento, com a sua autorização, para que ela responda. Não informe dados pessoais sensíveis na conversa.</li>
+  </ul>
+  <p>${on.length ? `Ativadas no momento: ${on.map((f) => ai.FEATURES[f].label.toLowerCase()).join(', ')}${used.length ? ` (fornecedores: ${used.join(', ')})` : ''}.` : 'No momento nenhuma função de IA está ativada.'} Para dúvidas ou para se opor a esse tratamento, use os canais de atendimento informados nesta política.</p>`;
+}
 r.get('/legal/:key', (req, res, next) => {
   const d = LEGAL[req.params.key];
   if (!d) return next();
@@ -147,7 +161,7 @@ r.get('/legal/:key', (req, res, next) => {
   <div class="alert alert-warn">Texto-modelo de demonstração. Deve ser substituído por versão revisada juridicamente antes da produção.</div>
   <p>Este documento descreve as regras de uso da plataforma, as responsabilidades de atletas e organizadores, e o tratamento de dados pessoais conforme a LGPD (Lei 13.709/2018): finalidade, base legal, compartilhamento com organizadores dos eventos em que você se inscreve, prazos de retenção e canais para exercício de direitos.</p>
   <p>Documentos de identidade enviados por organizadores são armazenados em área privada, com acesso restrito à equipe de verificação e registro de cada consulta.</p>
-  ${req.params.key === 'privacy' ? html`<h2>Análise de documentos por fornecedor de IA</h2><p>${require('../config').docAi.enabled === 'on' ? 'Está ativada' : 'Quando ativada pela administração'}, a conferência dos documentos enviados por organizadores (documento de identidade, cartão CNPJ ou contrato social) pode contar com a leitura automática por um fornecedor de inteligência artificial (Anthropic, modelo Claude). Nesse caso, o arquivo do documento é transmitido ao fornecedor apenas para extrair os dados impressos, que são comparados pela plataforma com os dados informados no cadastro. O resultado é só uma sugestão para a equipe de verificação: nenhuma aprovação ou recusa é feita automaticamente. Cada envio fica registrado no histórico de acessos ao documento.</p>` : ''}</article>` });
+  ${req.params.key === 'privacy' ? privacyAi() : ''}</article>` });
 });
 /* ===================== Entrar / criar conta com o Google =====================
  * OpenID Connect com fluxo de código + PKCE (https://developers.google.com/identity/openid-connect/openid-connect).

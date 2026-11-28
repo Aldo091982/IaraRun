@@ -93,7 +93,8 @@ async function createApp() {
     next();
   });
   app.use((req, res, next) => {
-    if (req.method !== 'POST' || req.path.startsWith('/api/')) return next();
+    // /descadastro: o token assinado no link é a autorização; o programa de e-mail faz o POST de um clique (RFC 8058)
+    if (req.method !== 'POST' || req.path.startsWith('/api/') || req.path === '/descadastro') return next();
     if ((req.headers['content-type'] || '').startsWith('multipart/form-data')) return next(); // verificado após o multer
     if (req.body?._csrf && req.body._csrf === req.csrfToken) return next();
     next(new UserError('Sessão do formulário expirou. Recarregue a página e tente novamente.', 403));
@@ -107,12 +108,15 @@ async function createApp() {
   app.use(require('./routes/auth'));
   app.use(require('./routes/install'));
   app.use(require('./routes/public'));
+  app.use(require('./routes/eventChat')); // atendente virtual da página do evento
+  app.use(require('./routes/campaigns').publicRouter); // descadastro de um clique das campanhas
   app.use(require('./routes/checkout'));
   app.use('/minha-conta', require('./routes/athlete'));
   app.use('/organizador', require('./routes/onboarding'));
   app.use('/organizador', require('./routes/organizer'));
   app.use('/organizador', require('./routes/eventWizard'));
   app.use('/organizador', require('./routes/operations'));
+  app.use('/organizador', require('./routes/campaigns')); // aba Campanhas do evento
   app.use('/admin', require('./routes/adminAnalytics'));
   app.use('/admin', require('./routes/admin'));
   app.use('/api/consulta', require('./routes/lookup'));

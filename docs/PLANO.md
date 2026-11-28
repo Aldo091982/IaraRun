@@ -106,7 +106,8 @@ Legenda: ✅ entregue na v1 · 🟡 parcial (o que falta está descrito) · ⏭ 
 ### 15–16. Equipes e comunicação
 - 🟡 Ver item 8. ⏭ Cadastro de assessorias, vínculo de atletas e acompanhamento.
 - ✅ E-mail (caixa de saída) para confirmação, pendência, kit, alteração, cancelamento e resultados. Preferências por categoria. Marketing só com consentimento.
-- ✅ Google Analytics carregado só com consentimento. ⏭ Meta Pixel, WhatsApp oficial e campanhas segmentadas (nenhuma campanha real é enviada).
+- ✅ Google Analytics carregado só com consentimento. ⏭ Meta Pixel.
+- ✅ Campanhas do organizador por evento (aba Campanhas): e-mail, WhatsApp e SMS para inscritos confirmados (filtros por modalidade, sexo e kit), atletas de eventos anteriores da organização e quem favoritou, só com quem autorizou divulgação (e o canal), deduplicadas; variáveis {nome}, {evento}, {data} e {link} (link curto próprio que mede cliques e inscrições); "Escrever com IA" pelo agente de divulgação; prévia e teste para si; rodapé com identificação do organizador e descadastro de um clique (List-Unsubscribe); moderação pela administração (padrão: obrigatória); limite diário por organização; agendamento e cancelamento; métricas. Fora de produção nada sai de verdade. 🟡 WhatsApp de divulgação depende de modelo aprovado pela Meta na conta usada pela Twilio.
 
 ### 17. Administração e qualidade
 - ✅ Usuários, organizadores (análise de documentos e decisão registrada), eventos, exceções, suporte, parâmetros, integrações e auditoria.
@@ -124,7 +125,7 @@ Legenda: ✅ entregue na v1 · 🟡 parcial (o que falta está descrito) · ⏭ 
 | 21.5 Análise de público | ⏭ |
 | 21.6 API | 🟡 v1 somente leitura, com escopo por organização, paginação, limite e auditoria. ⏭ Webhooks de saída assinados. |
 | 21.7 Check-in ampliado | ✅ Interface web móvel, pontos de retirada e busca ampliada com mascaramento. Duplicidade bloqueada entre pontos. |
-| 21.8 Assistente de IA | 🟡 Versão extrativa: só reaproveita trechos do regulamento e não inventa nada. Sinaliza o que falta e mantém tudo em rascunho até aprovação. ⏭ Modelo de linguagem com as mesmas regras. |
+| 21.8 Assistente de IA | ✅ Agentes de IA (Central de IA, provedor escolhido pela administração; desligados por padrão): **assistente de conteúdo** lê só o regulamento salvo e sugere descrição, perguntas frequentes, retirada de kits e percurso, listando o que não encontrou e apontando números que não estão no regulamento (sem IA, continua a versão extrativa); **agente de divulgação** gera rascunhos para Instagram, WhatsApp, e-mail e X com os dados públicos e o link curto padrão, sem publicar nem enviar nada; **atendente virtual** na página do evento (ligado por evento) responde só com os dados publicados, com proteção contra injeção de instruções, limites por IP/sessão e mensal, histórico sem dados pessoais por 90 dias e "Falar com o organizador". Tudo marcado como gerado por IA e revisado por uma pessoa. |
 | 21.9 Seguro | ⛔ Depende de parceiro contratado. Nada é exibido. |
 | 21.10 Boleto | Decisão tomada: excluído do checkout, pela compensação incompatível com a reserva temporária. |
 

@@ -98,6 +98,21 @@ const json = (s, fb = {}) => { try { return s ? JSON.parse(s) : fb; } catch { re
 const maskCpf = (c) => (c ? `***.${String(c).replace(/\D/g, '').slice(3, 6)}.***-**` : '—');
 const maskEmail = (e) => (e ? e.replace(/^(.).*(@.*)$/, '$1***$2') : '—');
 
+/**
+ * IPv6 em 8 grupos numéricos (0–65535), já sem "::" abreviado e com IPv4 embutido convertido
+ * ("::ffff:1.2.3.4" vira [0,0,0,0,0,65535,258,772]). null se não for um IPv6 válido.
+ */
+function ipv6Groups(ip) {
+  let s = String(ip || '').trim().toLowerCase().replace(/^\[|\]$/g, '').replace(/%.*$/, '');
+  if (!require('node:net').isIPv6(s)) return null;
+  const v4 = s.match(/(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+  if (v4) { const [a, b, c, d] = v4.slice(1).map(Number); s = `${s.slice(0, v4.index)}${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`; }
+  const [head, tail] = s.includes('::') ? s.split('::') : [s, null];
+  const h = head ? head.split(':') : []; const t = tail ? tail.split(':') : [];
+  const groups = tail === null ? h : [...h, ...Array(8 - h.length - t.length).fill('0'), ...t];
+  return groups.length === 8 ? groups.map((g) => parseInt(g || '0', 16)) : null;
+}
+
 class UserError extends Error { constructor(msg, status = 400, fields) { super(msg); this.status = status; this.fields = fields; this.expose = true; } }
 class Forbidden extends UserError { constructor(msg = 'Acesso não autorizado.') { super(msg, 403); } }
 class NotFound extends UserError { constructor(msg = 'Não encontrado.') { super(msg, 404); } }
@@ -127,4 +142,4 @@ function parseCsv(text) {
   return rows.filter((r) => r.some((c) => c.trim() !== ''));
 }
 
-module.exports = { someAsync, everyAsync, filterAsync, esc, html, raw, Raw, brl, toCents, centsToInput, zonedToUtc, utcToZonedInput, fmtDateTime, fmtDate, fmtDateShort, fmtTime, tzLabel, TIMEZONES, UF, ageAt, fmtDuration, fmtPace, parseDuration, slugify, randomToken, code, nowIso, addMinutes, json, maskCpf, maskEmail, UserError, Forbidden, NotFound, toCsv, parseCsv };
+module.exports = { someAsync, everyAsync, filterAsync, esc, html, raw, Raw, brl, toCents, centsToInput, zonedToUtc, utcToZonedInput, fmtDateTime, fmtDate, fmtDateShort, fmtTime, tzLabel, TIMEZONES, UF, ageAt, fmtDuration, fmtPace, parseDuration, slugify, randomToken, code, nowIso, addMinutes, json, maskCpf, maskEmail, ipv6Groups, UserError, Forbidden, NotFound, toCsv, parseCsv };

@@ -118,12 +118,6 @@ const SPEC = [
     fields: [
       { name: 'provider', label: 'Consulta automática', type: 'select', target: 'cep.provider', options: [['', 'Desativada (preenchimento manual)'], ['viacep', 'Ativada (ViaCEP, com reserva na BrasilAPI)']] },
     ] },
-  { id: 'doc_ai', title: 'Análise de documentos com IA', group: 'Cadastro', help: 'Lê documentos de identidade, cartão CNPJ e contrato social com o Claude (Anthropic) e compara com os dados digitados. Atenção: o arquivo do documento é enviado à Anthropic para leitura. Só ative se houver base legal e consentimento para esse tratamento (informado na Política de Privacidade). Cada análise tem custo por uso na sua conta da Anthropic. O resultado é só uma sugestão: a decisão continua com quem analisa.',
-    fields: [
-      { name: 'enabled', label: 'Análise com IA', type: 'select', target: 'docAi.enabled', options: [['', 'Desativada'], ['on', 'Ativada']] },
-      { name: 'api_key', label: 'Chave da API da Anthropic', type: 'secret', target: 'docAi.apiKey', hint: 'console.anthropic.com › API keys. Começa com sk-ant-.' },
-      { name: 'auto', label: 'Analisar automaticamente ao receber', type: 'select', target: 'docAi.auto', options: [['', 'Não (só pelo botão "Analisar com IA")'], ['on', 'Sim, logo após o envio do documento']] },
-    ] },
   { id: 'youtube', title: 'YouTube', group: 'Conteúdo', help: 'Permite que os organizadores mostrem vídeos do YouTube na página do evento (até 5 por evento, com carregamento leve pelo youtube-nocookie.com). A chave da YouTube Data API v3 é opcional: com ela, cada vídeo é conferido ao salvar (se existe e é público) e o título é preenchido; sem ela, o vídeo é aceito pelo endereço sem conferência. Google Cloud Console › APIs e serviços › ative "YouTube Data API v3" › Credenciais › Chave de API (restrinja à YouTube Data API v3).',
     fields: [
       { name: 'enabled', label: 'Vídeos nos eventos', type: 'select', target: 'youtube.enabled', options: [['on', 'Ativados'], ['', 'Desativados (vídeos ocultos e bloco removido do assistente)']] },
@@ -134,6 +128,61 @@ const SPEC = [
       { name: 'ga', label: 'ID do Google Analytics', type: 'text', target: 'analytics.ga', placeholder: 'G-XXXXXXXXXX' },
       { name: 'meta_pixel', label: 'ID do Meta Pixel', type: 'text', target: 'analytics.metaPixel' },
     ] },
+  // ---------- Central de IA (tela própria: Administração › Integrações › Central de IA) ----------
+  { id: 'ai_anthropic', title: 'Claude (Anthropic)', group: 'Inteligência artificial', page: 'ia', provider: 'anthropic',
+    help: 'console.anthropic.com › API keys. Aceita PDF e imagens, com saída estruturada em JSON pelo próprio modelo. Com a reserva automática ligada, se o modelo recusar por política a própria Anthropic tenta o modelo substituto padrão (recurso beta "server-side fallback").',
+    fields: [
+      { name: 'enabled', label: 'Situação', type: 'select', target: 'ai.anthropic.enabled', options: [['on', 'Ativo'], ['', 'Inativo']] },
+      { name: 'api_key', label: 'Chave da API da Anthropic', type: 'secret', target: 'ai.anthropic.apiKey', hint: 'Começa com sk-ant-. Fica só no servidor, criptografada; nunca volta para a tela.' },
+      { name: 'model', label: 'Modelo', type: 'text', target: 'ai.anthropic.model', placeholder: 'claude-opus-5-5', hint: 'Padrão: claude-opus-5-5. "Listar modelos" mostra os disponíveis na sua conta.', datalist: 'anthropic' },
+      { name: 'server_fallback', label: 'Reserva automática da Anthropic (quando o modelo recusa)', type: 'select', target: 'ai.anthropic.serverFallback', options: [['on', 'Ativada (recomendado)'], ['', 'Desativada']] },
+    ] },
+  { id: 'ai_openai', title: 'OpenAI', group: 'Inteligência artificial', page: 'ia', provider: 'openai',
+    help: 'platform.openai.com › API keys. Usa a Responses API com saída estruturada (JSON Schema estrito) e store=false (a resposta não fica guardada na OpenAI para consulta posterior). Aceita PDF e imagens, conforme o modelo escolhido.',
+    fields: [
+      { name: 'enabled', label: 'Situação', type: 'select', target: 'ai.openai.enabled', options: [['on', 'Ativo'], ['', 'Inativo']] },
+      { name: 'api_key', label: 'Chave da API da OpenAI', type: 'secret', target: 'ai.openai.apiKey', hint: 'Começa com sk-. Fica só no servidor, criptografada.' },
+      { name: 'model', label: 'Modelo (obrigatório)', type: 'text', target: 'ai.openai.model', placeholder: 'ex.: gpt-4o-mini — use "Listar modelos"', hint: 'Informe o nome exato de um modelo da sua conta. Para documentos, escolha um modelo que leia imagens e PDF.', datalist: 'openai' },
+    ] },
+  { id: 'ai_gemini', title: 'Google Gemini', group: 'Inteligência artificial', page: 'ia', provider: 'gemini',
+    help: 'aistudio.google.com › Get API key (ou Google Cloud com a Generative Language API ativada). Aceita PDF e imagens. Atenção: no nível gratuito da API o Google pode usar o conteúdo enviado para melhorar os produtos dele; para dados pessoais, use um projeto com faturamento ativo.',
+    fields: [
+      { name: 'enabled', label: 'Situação', type: 'select', target: 'ai.gemini.enabled', options: [['on', 'Ativo'], ['', 'Inativo']] },
+      { name: 'api_key', label: 'Chave da API do Gemini', type: 'secret', target: 'ai.gemini.apiKey', hint: 'Começa com AIza. Enviada só no cabeçalho x-goog-api-key, a partir do servidor.' },
+      { name: 'model', label: 'Modelo (obrigatório)', type: 'text', target: 'ai.gemini.model', placeholder: 'ex.: gemini-2.5-flash — use "Listar modelos"', datalist: 'gemini' },
+    ] },
+  { id: 'ai_compat', title: 'Compatível com OpenAI (DeepSeek, Groq, OpenRouter, Ollama...)', group: 'Inteligência artificial', page: 'ia', provider: 'compat',
+    help: 'Qualquer serviço com a rota /chat/completions no formato da OpenAI. A URL base precisa ser https:// e pública (endereços locais, IPs privados e redirecionamentos são bloqueados), por exemplo https://api.deepseek.com/v1, https://api.groq.com/openai/v1 ou https://openrouter.ai/api/v1. Ollama só se estiver publicado em https, com acesso restrito. Não lê PDF; imagens só se marcar abaixo que o modelo aceita.',
+    validate(next) { if (next.base_url) { try { next.base_url = require('./ai').checkBaseUrl(next.base_url); } catch (e) { throw new (require('./util').UserError)(e.message); } } },
+    fields: [
+      { name: 'enabled', label: 'Situação', type: 'select', target: 'ai.compat.enabled', options: [['on', 'Ativo'], ['', 'Inativo']] },
+      { name: 'name', label: 'Nome do serviço (aparece nas telas)', type: 'text', target: 'ai.compat.name', placeholder: 'DeepSeek' },
+      { name: 'base_url', label: 'URL base (https://)', type: 'text', target: 'ai.compat.baseUrl', placeholder: 'https://api.deepseek.com/v1' },
+      { name: 'api_key', label: 'Chave da API', type: 'secret', target: 'ai.compat.apiKey', hint: 'Enviada como Bearer só a partir do servidor. Deixe vazio se o serviço não exigir.' },
+      { name: 'model', label: 'Modelo (obrigatório)', type: 'text', target: 'ai.compat.model', placeholder: 'ex.: deepseek-chat — use "Listar modelos"', datalist: 'compat' },
+      { name: 'vision', label: 'O modelo aceita imagens?', type: 'select', target: 'ai.compat.vision', options: [['', 'Não (somente texto)'], ['on', 'Sim, aceita imagens']] },
+      { name: 'json_mode', label: 'Modo JSON', type: 'select', target: 'ai.compat.jsonMode', options: [['on', 'Pedir JSON (response_format json_object)'], ['', 'Não enviar response_format (só instrução no texto)']], hint: 'Desative se o serviço recusar o parâmetro response_format.' },
+    ] },
+  ...[
+    ['doc_analysis', 'Análise de documentos'], ['content', 'Assistente de conteúdo'], ['promo', 'Agente de divulgação'], ['support', 'Atendente virtual'],
+  ].map(([fn, title]) => {
+    const DEFAULT_LIMITS = Object.fromEntries(['doc_analysis', 'content', 'promo', 'support'].map((k) => [k, Number(config.envBaseline?.ai?.fn?.[k]?.limit ?? config.ai.fn[k].limit) || 0]));
+    const prov = [['anthropic', 'Claude (Anthropic)'], ['openai', 'OpenAI'], ['gemini', 'Google Gemini'], ['compat', 'Compatível com OpenAI']];
+    return {
+      id: `ai_fn_${fn}`, title, group: 'Inteligência artificial', page: 'ia', feature: fn, help: '',
+      validate(next) { if (next.fallback && next.fallback === next.primary) next.fallback = ''; },
+      fields: [
+        { name: 'enabled', label: 'Função', type: 'select', target: `ai.fn.${fn}.enabled`, options: [['', 'Desativada'], ['on', 'Ativada']] },
+        { name: 'primary', label: 'Provedor principal', type: 'select', target: `ai.fn.${fn}.primary`, options: prov },
+        { name: 'fallback', label: 'Provedor de reserva (se o principal falhar)', type: 'select', target: `ai.fn.${fn}.fallback`, options: [['', 'Sem reserva'], ...prov] },
+        { name: 'limit', label: 'Limite mensal de chamadas por organização', type: 'number', target: `ai.fn.${fn}.limit`, placeholder: DEFAULT_LIMITS[fn] ? `padrão: ${DEFAULT_LIMITS[fn]}` : 'sem limite',
+          hint: `${DEFAULT_LIMITS[fn] ? `Vazio = padrão da plataforma (${DEFAULT_LIMITS[fn]} por organização por mês).` : 'Vazio = sem limite.'} Conta cada uso no mês (inclusive os que falharam), no horário de Brasília.` },
+        { name: 'global_limit', label: 'Teto mensal total da plataforma (todas as organizações somadas)', type: 'number', max: 10_000_000, target: `ai.fn.${fn}.globalLimit`, placeholder: 'sem teto total',
+          hint: 'Protege o custo total mesmo com muitas organizações. Ao chegar no teto, a função para até o mês seguinte para todos. Vazio = sem teto total.' },
+        ...(fn === 'doc_analysis' ? [{ name: 'auto', label: 'Analisar automaticamente ao receber', type: 'select', target: 'ai.fn.doc_analysis.auto', options: [['', 'Não (só pelo botão "Analisar com IA")'], ['on', 'Sim, logo após o envio do documento']] }] : []),
+      ],
+    };
+  }),
 ];
 const byId = Object.fromEntries(SPEC.map((s) => [s.id, s]));
 
@@ -150,8 +199,37 @@ async function stored(id) {
   return out;
 }
 
+/**
+ * A antiga integração "Análise de documentos com IA" (settings integration:doc_ai: chave da Anthropic,
+ * ativada, analisar automaticamente) passa para a Central de IA: a chave vai para o provedor Claude
+ * (ai_anthropic, copiada ainda cifrada) e ativada/automática para a função doc_analysis.
+ * O registro antigo não é apagado: é renomeado para integration_legacy:doc_ai (nada se perde e a
+ * migração não roda de novo). Valores já salvos na estrutura nova não são sobrescritos.
+ */
+async function migrateLegacyDocAi() {
+  if (!await db.one('SELECT 1 FROM settings WHERE "key"=?', 'integration:doc_ai')) return;
+  await db.tx(async () => {
+    const row = await db.one('SELECT value FROM settings WHERE "key"=? FOR UPDATE', 'integration:doc_ai');
+    if (!row) return; // outra instância já migrou
+    const legacy = JSON.parse(row.value || '{}') || {};
+    const read = async (k) => { const r = await db.one('SELECT value FROM settings WHERE "key"=?', k); return r ? JSON.parse(r.value) : null; };
+    const anth = await read('integration:ai_anthropic') || {};
+    if (legacy.api_key && !anth.api_key) await db.setSetting('integration:ai_anthropic', { ...anth, api_key: legacy.api_key });
+    const fn = await read('integration:ai_fn_doc_analysis') || {};
+    const nextFn = { primary: 'anthropic', ...fn };
+    if ('enabled' in legacy && !('enabled' in fn)) nextFn.enabled = legacy.enabled;
+    if ('auto' in legacy && !('auto' in fn)) nextFn.auto = legacy.auto;
+    await db.setSetting('integration:ai_fn_doc_analysis', nextFn);
+    await db.run('DELETE FROM settings WHERE "key"=?', 'integration_legacy:doc_ai');
+    await db.run('UPDATE settings SET "key"=? WHERE "key"=?', 'integration_legacy:doc_ai', 'integration:doc_ai');
+    await db.run('INSERT INTO audit_log(action,entity,entity_id,detail) VALUES(?,?,?,?)', 'integration.migrated', 'integration', 'doc_ai',
+      JSON.stringify({ to: ['ai_anthropic', 'ai_fn_doc_analysis'], api_key: legacy.api_key ? 'definido' : 'vazio', enabled: legacy.enabled ?? 'ambiente', auto: legacy.auto ?? 'ambiente' }));
+  });
+}
+
 /** Aplica em config: começa dos valores do ambiente e sobrepõe o que foi salvo na tela. */
 async function load() {
+  try { await migrateLegacyDocAi(); } catch (e) { console.error('[integrações] migração da análise de documentos:', e.message); }
   // 1) lê tudo do banco; 2) monta a configuração nova à parte; 3) aplica de uma vez, sem await no meio
   const all = {};
   for (const s of SPEC) { try { all[s.id] = await stored(s.id); } catch (e) { console.error(`[integrações] ${s.id} ilegível:`, e.message); all[s.id] = {}; } }
@@ -218,6 +296,7 @@ async function save(id, body, files = {}) {
   const row = await db.one('SELECT value FROM settings WHERE "key"=?', `integration:${id}`);
   const current = row ? JSON.parse(row.value) : {};
   const next = mergeFields(s.fields, body, files, current);
+  if (s.validate) s.validate(next); // regra própria da integração (pode ajustar ou recusar com UserError)
   await db.setSetting(`integration:${id}`, next);
   await load();
   return summarize(s.fields, next);
@@ -253,7 +332,7 @@ function mergeFields(fields, body, files = {}, current = {}) {
       if (f.options.some(([o]) => o === v)) next[f.name] = v; // inclui '' ("Desativado"), que sobrepõe o .env
     } else if (f.type === 'number') {
       const n = Number(body[f.name]);
-      if (body[f.name] !== '' && body[f.name] != null && Number.isFinite(n) && n > 0 && n < 65536) next[f.name] = n;
+      if (body[f.name] !== '' && body[f.name] != null && Number.isFinite(n) && n > 0 && n <= (f.max || 65535)) next[f.name] = Math.floor(n);
     } else {
       const v = String(body[f.name] ?? '').trim().slice(0, 500);
       if (v) next[f.name] = v;
@@ -277,4 +356,4 @@ async function formState(id) {
   });
 }
 
-module.exports = { SPEC, byId, load, save, formState, stored, encrypt, decrypt, seal, unseal, mergeFields, summarize, openValues, getPath, checkCertFile };
+module.exports = { SPEC, byId, load, migrateLegacyDocAi, save, formState, stored, encrypt, decrypt, seal, unseal, mergeFields, summarize, openValues, getPath, checkCertFile };

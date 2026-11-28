@@ -511,6 +511,12 @@ details.integration > form:last-child, details.integration > .test-form:last-chi
 .test-row { display: flex; gap: 8px; flex-wrap: wrap; }
 .test-row input { flex: 1 1 220px; min-width: 0; }
 .test-row select { flex: 0 0 140px; }
+/* Central de IA */
+.int-hub { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+.test-form > form.inline { display: inline-block; margin: 0 8px 8px 0; }
+.test-form > .hint { display: block; }
+details.ai-models > summary { cursor: pointer; font-weight: 600; font-size: .9rem; margin: 8px 0; }
+details.ai-models p { font-size: .85rem; word-break: break-word; max-height: 240px; overflow: auto; }
 
 /* Pódio dos resultados */
 .podiums{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:1rem;margin:1rem 0}
@@ -811,3 +817,67 @@ body::after { right:0; background:
 
 /* Faixa "Instale o app" no topo enquanto o aviso de cookies ocupa a parte de baixo */
 .install-banner.at-top { top:calc(68px + env(safe-area-inset-top, 0px)); bottom:auto; }
+
+/* Agentes de IA: atendente virtual, rascunhos de divulgação e perguntas frequentes */
+.ai-notice { background:var(--warn-bg); color:var(--warn); border-radius:8px; padding:8px 12px; font-size:.9rem; margin:0 0 12px; }
+.ai-chat-log { display:flex; flex-direction:column; gap:8px; max-height:420px; overflow-y:auto; margin:0 0 12px; }
+.ai-chat-log:empty { display:none; }
+.ai-msg { border-radius:10px; padding:10px 12px; background:var(--surface-2); }
+.ai-msg > strong { display:block; font-size:.85rem; margin-bottom:2px; }
+.ai-msg p { margin:0; overflow-wrap:anywhere; }
+.ai-msg-q { background:var(--primary-soft); align-self:flex-end; max-width:92%; }
+.ai-msg-a { border-left:4px solid var(--info); }
+.ai-msg-err { background:var(--danger-bg); color:var(--danger); }
+.ai-answer { white-space:pre-line; overflow-wrap:anywhere; }
+.ai-chat-form { display:flex; flex-direction:column; gap:6px; margin-bottom:12px; }
+.ai-chat-form label { font-weight:600; }
+.ai-chat-form textarea { width:100%; box-sizing:border-box; }
+.ai-chat-form .btn { align-self:flex-start; }
+.ai-contact { margin:8px 0; }
+.ai-contact > summary { cursor:pointer; font-weight:600; min-height:44px; display:flex; align-items:center; }
+.ai-chat-close { margin-top:8px; min-height:44px; }
+.ai-chat-status { margin:0 0 8px; padding:6px 10px; border-radius:8px; background:var(--surface-2); font-size:.9rem; overflow-wrap:anywhere; }
+.ai-chat-status:empty { display:none; }
+.btn[aria-disabled="true"], .btn.is-busy { opacity:.7; cursor:progress; }
+.ai-draft .linklike { min-height:44px; display:inline-flex; align-items:center; }
+.busy-hint:empty { display:none; }
+.ai-chat-page { max-width:720px; margin:24px auto; }
+.hp-field { position:absolute; left:-9999px; width:1px; height:1px; overflow:hidden; }
+.ai-facts { margin:12px 0 0; padding-left:20px; color:var(--muted); font-size:.93rem; }
+.ai-drafts { display:grid; gap:14px; }
+.ai-drafts-title { margin-top:20px; }
+.ai-draft { border:1px solid var(--line); border-radius:10px; padding:12px 14px; background:var(--surface); }
+.ai-draft-head { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; margin-bottom:8px; }
+.ai-draft-head h3 { margin:0; font-size:1.05rem; }
+.ai-draft-head .muted { font-size:.85rem; flex-basis:100%; }
+.ai-draft-actions { display:flex; flex-wrap:wrap; gap:8px; margin:4px 0 8px; }
+.chip-checks { border:0; padding:0; margin:0 0 12px; display:flex; flex-wrap:wrap; gap:8px 18px; }
+.chip-checks legend { font-weight:600; margin-bottom:6px; width:100%; }
+.chip-checks .check { display:inline-flex; align-items:center; gap:6px; min-height:44px; }
+.faq-item { border-top:1px solid var(--line); padding:6px 0; }
+.faq-item:first-of-type { border-top:0; }
+.faq-item > summary { cursor:pointer; font-weight:600; min-height:44px; display:flex; align-items:center; }
+.faq-item .prose { padding:0 0 6px 4px; }
+/* Campanhas do organizador */
+.campaign-head { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; }
+.campaign-head h2 { margin:0; }
+.campaign-audience { border:1px solid var(--line); border-radius:10px; padding:12px 14px; margin:12px 0; }
+.campaign-audience legend { font-weight:700; padding:0 6px; }
+.campaign-filters { margin:0 0 12px 28px; padding-left:12px; border-left:3px solid var(--line); }
+.campaign-estimate { font-size:1.15rem; margin:4px 0 8px; }
+.campaign-estimate strong { font-size:1.6rem; }
+.campaign-excluded { margin:0 0 8px; padding-left:20px; color:var(--muted); }
+.campaign-preview { border:1px solid var(--line); border-radius:10px; padding:12px; background:var(--surface); }
+.campaign-preview .mail-body { margin:0; word-break:normal; overflow-wrap:anywhere; }
+.campaign-preview-whatsapp, .campaign-preview-sms { background:#e5ddd5; max-width:520px; }
+.campaign-preview-whatsapp .mail-body, .campaign-preview-sms .mail-body { background:#fff; color:#111; }
+.cp-subject { margin:0 0 8px; }
+.campaign-summary { display:grid; grid-template-columns:max-content 1fr; gap:4px 14px; margin:12px 0; }
+.campaign-summary dt { font-weight:600; }
+.campaign-summary dd { margin:0; overflow-wrap:anywhere; }
+.campaign-send fieldset { border:0; padding:0; margin:0 0 10px; display:flex; flex-wrap:wrap; align-items:center; gap:8px 18px; }
+.campaign-send legend { font-weight:600; width:100%; margin-bottom:4px; }
+.campaign-send .check { display:inline-flex; align-items:center; gap:6px; min-height:44px; }
+.campaign-review { border:1px solid var(--line); border-radius:10px; padding:12px 14px; margin:0 0 14px; }
+.campaign-review h3 { margin:0 0 4px; display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+@media (max-width:640px) { .campaign-filters { margin-left:8px; } .campaign-summary { grid-template-columns:1fr; } }

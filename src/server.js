@@ -12,12 +12,18 @@ const app = await createApp();
 setInterval(async () => { try { await db.tx(async () => await expireStale()); } catch (e) { console.error('expiração', e.message); } }, 60000).unref();
 const delivery = require('./lib/delivery');
 setInterval(() => { delivery.processQueue().catch(() => {}); }, 20000).unref();
+// Campanhas dos organizadores: inicia as agendadas que chegaram na hora e envia os lotes (limite diário por organização)
+setInterval(() => { require('./lib/campaigns').processDue().catch((e) => console.error('campanhas', e.message)); }, 60000).unref();
 // Pix direto no banco: consulta as cobranças pendentes (reforço caso o webhook não chegue)
 setInterval(() => { require('./lib/payments').pollPixCharges().catch((e) => console.error('pix banco', e.message)); }, 30000).unref();
 // Mercado Pago dos organizadores: renova as autorizações (OAuth) que vencem nos próximos 15 dias
 const refreshMp = () => require('./lib/mpOauth').refreshDue().catch((e) => console.error('mercado pago oauth', e.message));
 setTimeout(refreshMp, 60000).unref();
 setInterval(refreshMp, 6 * 3600 * 1000).unref();
+// Atendente virtual: apaga perguntas e respostas com mais de 90 dias (retenção informada na Política de Privacidade)
+const purgeChat = () => require('./lib/attendant').purgeOld().catch((e) => console.error('atendente virtual', e.message));
+setTimeout(purgeChat, 90000).unref();
+setInterval(purgeChat, 12 * 3600 * 1000).unref();
 // Recarrega as integrações salvas (útil com mais de uma instância do app)
 setInterval(() => { require('./lib/integrations').load().catch((e) => console.error('integrações', e.message)); }, 60000).unref();
 app.listen(config.port, config.host, () => console.log(`Plataforma em ${config.baseUrl} (escutando em ${config.host}:${config.port}) (ambiente: ${config.env}, pagamentos: ${config.mp.mode})`));

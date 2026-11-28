@@ -82,6 +82,8 @@ const DEFAULT_SETTINGS = {
   require_identity_document: true,
   free_events_fee_percent: 0,
   commercial_conditions: 'Condições comerciais a definir pela administração da plataforma.',
+  campaigns_require_approval: true, // campanhas de organizadores passam pela administração antes do envio
+  campaign_daily_limit: 1000, // mensagens de campanha por organização por dia (horário de Brasília)
 };
 async function settings() { const out = {}; for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) out[k] = await db.setting(k, v); return out; }
 

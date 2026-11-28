@@ -2,7 +2,7 @@
 // Campo de formulário de integração (texto, seleção, segredo e arquivo). Segredos e arquivos nunca
 // voltam para a tela: só aparece se estão configurados. Usado na administração e nas contas
 // próprias do organizador (Pix no banco).
-const { html } = require('../lib/util');
+const { html, raw, esc } = require('../lib/util');
 const { badge } = require('./layout');
 
 function integrationField(f, { prefix = 'f' } = {}) {
@@ -29,7 +29,7 @@ function integrationField(f, { prefix = 'f' } = {}) {
     const cur = f.value !== '' ? f.value : (f.effective ?? '');
     return html`<div class="field"><label for="${id}">${f.label}</label><select id="${id}" name="${f.name}">${f.options.map(([v, l]) => html`<option value="${v}" ${String(cur) === v ? 'selected' : ''}>${l}</option>`)}</select>${hint}${envNote}</div>`;
   }
-  return html`<div class="field"><label for="${id}">${f.label}</label><input type="${f.type === 'number' ? 'number' : 'text'}" id="${id}" name="${f.name}" value="${f.value ?? ''}" placeholder="${f.fromEnv ? String(f.effective ?? '') : f.placeholder || ''}" autocomplete="off">${hint}${envNote}</div>`;
+  return html`<div class="field"><label for="${id}">${f.label}</label><input type="${f.type === 'number' ? 'number' : 'text'}" id="${id}" name="${f.name}" value="${f.value ?? ''}" placeholder="${f.fromEnv ? String(f.effective ?? '') : f.placeholder || ''}" autocomplete="off"${f.list ? raw(` list="${esc(f.list)}"`) : ''}>${hint}${envNote}</div>`;
 }
 
 /** Endereço para copiar (campo só leitura + botão Copiar): cabe no celular e é copiado sem erro de digitação. */

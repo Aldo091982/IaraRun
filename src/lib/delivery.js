@@ -5,7 +5,9 @@
  * As mensagens são gravadas primeiro (outbox / message_log) e enviadas por uma fila:
  * - "kick()" agenda o envio logo após a requisição, fora da transação em andamento;
  * - o servidor também processa a fila periodicamente e tenta de novo (até 5 vezes) em caso de falha;
- * - várias instâncias podem processar a mesma fila: cada linha é reservada com FOR UPDATE SKIP LOCKED.
+ * - várias instâncias podem processar a mesma fila: cada linha é reservada com FOR UPDATE SKIP LOCKED;
+ * - avisos transacionais (confirmação, senha, inscrição) passam na frente da divulgação (campanhas), que
+ *   só ocupa a vez que sobra em cada rodada.
  * Sem provedor configurado, e-mails ficam com situação "local" (registrados, não enviados).
  */
 const nodemailer = require('nodemailer');
@@ -29,8 +31,22 @@ function smtp() {
   transportKey = key;
   return transport;
 }
-async function sendSmtp({ to, subject, text }) {
-  const info = await smtp().sendMail({ from: config.mail.from, to, subject, text });
+/** Cabeçalhos extras aceitos (List-Unsubscribe, List-Unsubscribe-Post, Reply-To...): nome simples e valor sem quebra de linha. */
+function safeHeaders(h) {
+  let obj = h;
+  if (typeof h === 'string') { try { obj = JSON.parse(h); } catch { obj = null; } }
+  const out = {};
+  for (const [k, v] of Object.entries(obj && typeof obj === 'object' ? obj : {})) {
+    if (!/^[A-Za-z][A-Za-z0-9-]{0,60}$/.test(k) || /^(from|to|cc|bcc|subject|date|message-id|content-[a-z-]+|mime-version)$/i.test(k)) continue;
+    const val = String(v ?? '');
+    if (!val || /[\r\n]/.test(val) || val.length > 900) continue;
+    out[k] = val;
+  }
+  return out;
+}
+async function sendSmtp({ to, subject, text, headers }) {
+  const { 'Reply-To': replyTo, ...extra } = safeHeaders(headers);
+  const info = await smtp().sendMail({ from: config.mail.from, to, subject, text, ...(replyTo ? { replyTo } : {}), ...(Object.keys(extra).length ? { headers: extra } : {}) });
   return info.messageId || null;
 }
 
@@ -68,21 +84,29 @@ async function processQueue() {
   try {
     // Reservas abandonadas voltam para a fila (ou viram "falhou" se esgotaram as tentativas)
     await db.run(`UPDATE outbox SET status=CASE WHEN attempts >= ? THEN 'failed' ELSE 'retry' END, error=COALESCE(error,'envio interrompido') WHERE status='sending' AND (claimed_at IS NULL OR claimed_at < ?)`, MAX_ATTEMPTS, stale);
-    await db.run(`UPDATE message_log SET status=CASE WHEN attempts >= ? THEN 'failed' ELSE 'queued' END WHERE status='sending' AND (claimed_at IS NULL OR claimed_at < ?)`, MAX_ATTEMPTS, stale);
+    await db.run(`UPDATE message_log SET status=CASE WHEN attempts >= ? OR category='verification' THEN 'failed' ELSE 'queued' END WHERE status='sending' AND (claimed_at IS NULL OR claimed_at < ?)`, MAX_ATTEMPTS, stale);
+    // Divulgação (campanhas): consentimento conferido de novo na hora do envio; quem se descadastrou não recebe
+    await db.run(`UPDATE outbox SET status='cancelled', error='autorização de divulgação retirada' WHERE status IN ('queued','retry') AND category='marketing'
+      AND NOT EXISTS (SELECT 1 FROM users u WHERE u.email=outbox.to_email AND u.marketing_opt_in=1 AND u.status='active')`);
     if (config.mail.mode === 'smtp') {
       const rows = await db.all(`UPDATE outbox SET status='sending', attempts=attempts+1, claimed_at=? WHERE id IN (
-        SELECT id FROM outbox WHERE status IN ('queued','retry') AND attempts < ? ORDER BY id LIMIT 20 FOR UPDATE SKIP LOCKED) RETURNING *`, now, MAX_ATTEMPTS);
+        SELECT id FROM outbox WHERE status IN ('queued','retry') AND attempts < ? ORDER BY (category='marketing'), id LIMIT 20 FOR UPDATE SKIP LOCKED) RETURNING *`, now, MAX_ATTEMPTS);
       for (const r of rows) {
-        try { await sendSmtp({ to: r.to_email, subject: r.subject, text: r.body }); await db.run("UPDATE outbox SET status='sent', sent_at=?, error=NULL WHERE id=?", new Date().toISOString(), r.id); }
+        try { await sendSmtp({ to: r.to_email, subject: r.subject, text: r.body, headers: r.headers }); await db.run("UPDATE outbox SET status='sent', sent_at=?, error=NULL WHERE id=?", new Date().toISOString(), r.id); }
         catch (e) { await db.run('UPDATE outbox SET status=?, error=? WHERE id=?', r.attempts >= MAX_ATTEMPTS ? 'failed' : 'retry', String(e.message).slice(0, 300), r.id); }
       }
     }
     if (config.messaging.mode === 'twilio') {
-      // Consentimento conferido de novo na hora do envio: quem desautorizou não recebe
+      // Consentimento conferido de novo na hora do envio: quem desautorizou não recebe. Avisos usam a autorização
+      // do canal para avisos (notify_prefs.whatsapp/.sms); divulgação usa a autorização própria de divulgação
+      // por esse canal (notify_prefs.marketing_whatsapp/.marketing_sms) e a de divulgação em geral
       await db.run(`UPDATE message_log m SET status='cancelled', error='autorização retirada' FROM users u
-        WHERE u.id=m.user_id AND m.status='queued' AND COALESCE((u.notify_prefs::jsonb ->> m.channel), 'false') <> 'true'`);
+        WHERE u.id=m.user_id AND m.status='queued' AND m.category<>'marketing' AND COALESCE((u.notify_prefs::jsonb ->> m.channel), 'false') <> 'true'`);
+      await db.run(`UPDATE message_log m SET status='cancelled', error='autorização de divulgação retirada' FROM users u
+        WHERE u.id=m.user_id AND m.status='queued' AND m.category='marketing'
+          AND (u.marketing_opt_in<>1 OR u.status<>'active' OR COALESCE((u.notify_prefs::jsonb ->> ('marketing_' || m.channel)), 'false') <> 'true')`);
       const rows = await db.all(`UPDATE message_log SET status='sending', attempts=attempts+1, claimed_at=? WHERE id IN (
-        SELECT id FROM message_log WHERE status='queued' AND attempts < ? ORDER BY id LIMIT 20 FOR UPDATE SKIP LOCKED) RETURNING *`, now, MAX_ATTEMPTS);
+        SELECT id FROM message_log WHERE status='queued' AND attempts < ? ORDER BY (category='marketing'), id LIMIT 20 FOR UPDATE SKIP LOCKED) RETURNING *`, now, MAX_ATTEMPTS);
       for (const r of rows) {
         try { const sid = await sendTwilio({ channel: r.channel, to: r.to_phone, body: r.body }); await db.run("UPDATE message_log SET status='sent', provider_id=?, sent_at=?, error=NULL WHERE id=?", sid, new Date().toISOString(), r.id); }
         catch (e) { await db.run('UPDATE message_log SET status=?, error=? WHERE id=?', r.attempts >= MAX_ATTEMPTS ? 'failed' : 'queued', String(e.message).slice(0, 300), r.id); }
@@ -116,6 +140,26 @@ async function queueUserMessage(userId, text, { category = 'transactional' } = {
   return n;
 }
 
+/**
+ * Envio imediato de uma mensagem curta da própria plataforma (código de confirmação de telefone), fora da fila:
+ * prefere SMS e usa WhatsApp se só ele estiver configurado. Registra no message_log (category). Lança erro legível.
+ */
+async function sendDirect(phone, text, { userId = null, category = 'verification' } = {}) {
+  if (config.messaging.mode !== 'twilio') throw new Error('O envio de SMS/WhatsApp ainda não foi configurado pela administração da plataforma.');
+  const to = toE164(phone);
+  if (!to) throw new Error('Telefone inválido. Use DDD + número, por exemplo (11) 99999-0000.');
+  const channel = config.messaging.smsFrom ? 'sms' : 'whatsapp';
+  const row = await db.run("INSERT INTO message_log(user_id,channel,to_phone,body,category,status,attempts,claimed_at) VALUES(?,?,?,?,?,'sending',1,?)", userId, channel, to, text, category, new Date().toISOString());
+  try {
+    const sid = await sendTwilio({ channel, to, body: text });
+    await db.run("UPDATE message_log SET status='sent', provider_id=?, sent_at=? WHERE id=?", sid, new Date().toISOString(), row.lastInsertRowid);
+    return { channel, to };
+  } catch (e) {
+    await db.run("UPDATE message_log SET status='failed', error=? WHERE id=?", String(e.message).slice(0, 300), row.lastInsertRowid);
+    throw new Error('Não foi possível enviar o código agora. Tente de novo em alguns minutos.');
+  }
+}
+
 // ---------------------------------------------------------------- Testes pela tela da administração
 async function testEmail(to) {
   if (config.mail.mode !== 'smtp') throw new Error('Configure e salve o servidor SMTP antes de testar.');
@@ -129,4 +173,4 @@ async function testMessage(channel, phone) {
   return sendTwilio({ channel, to, body: 'Mensagem de teste da plataforma. Se você recebeu, o envio está funcionando.' });
 }
 
-module.exports = { processQueue, kick, queueUserMessage, toE164, testEmail, testMessage, MAX_ATTEMPTS };
+module.exports = { processQueue, kick, queueUserMessage, sendDirect, toE164, testEmail, testMessage, safeHeaders, MAX_ATTEMPTS };

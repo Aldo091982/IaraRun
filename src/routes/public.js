@@ -11,6 +11,7 @@ const { page, csrf, badge, field, empty, carousel, APP_NAME, ASSET_V } = require
 const share = require('../lib/share');
 const { requireUser } = require('../lib/guards');
 const { art, sportKey } = require('../views/sportArt');
+const chatWidget = (req, ev) => require('../views/aiChat').widget(req, ev); // atendente virtual (carregado sob demanda)
 
 const r = express.Router();
 const statusBadge = async (ev) => { const s = PUBLIC_STATUS[await publicStatus(ev)]; return badge(s.label, s.tone); };
@@ -141,7 +142,7 @@ async function loadPublicEvent(req) {
 
 r.get('/e/:slug', async (req, res) => {
   const ev = await loadPublicEvent(req);
-  const org = await db.one('SELECT trade_name, legal_name, logo_path, website, support_email, support_phone, bio FROM organizations WHERE id=?', ev.org_id);
+  const org = await db.one('SELECT trade_name, legal_name, logo_path, website, support_email, support_phone, bio, status FROM organizations WHERE id=?', ev.org_id);
   const mods = await db.all('SELECT * FROM modalities WHERE event_id=? ORDER BY sort,id', ev.id);
   const lots = await db.all('SELECT l.*, m.name modality_name FROM lots l LEFT JOIN modalities m ON m.id=l.modality_id WHERE l.event_id=? ORDER BY l.sort, l.id', ev.id);
   const kits = await db.all('SELECT * FROM kits WHERE event_id=?', ev.id);
@@ -160,6 +161,7 @@ r.get('/e/:slug', async (req, res) => {
   const coupon = typeof req.query.cupom === 'string' ? req.query.cupom.slice(0, 40) : '';
   const regHref = `/e/${ev.slug}/inscricao${coupon ? `?cupom=${encodeURIComponent(coupon)}` : ''}`;
   // Evento pago cuja organização ainda não tem conta pronta para receber: avisa antes da inscrição
+  const faq = require('../lib/eventFacts').faqOf(ev);
   const payBlocked = st === 'open' && await require('../lib/events').isPaidEvent(ev.id)
     && !(await require('../lib/receiving').checkoutOptions(await db.one('SELECT * FROM organizations WHERE id=?', ev.org_id))).methods.length;
   res.page({ title: ev.name, ...share.eventMeta(ev), wide: true, body: html`
@@ -188,11 +190,13 @@ r.get('/e/:slug', async (req, res) => {
     ${kits.length ? html`<section class="card"><h2>Kits</h2>${await Promise.all(kits.map(async (k) => html`<h3>${k.name}${k.extra_price_cents ? ` (+ ${brl(k.extra_price_cents)})` : ''}${await kitBlockingItem(k.id) ? ' (esgotado)' : ''}</h3><p>${k.description}</p>${await (async () => { const its = await db.all('SELECT name FROM kit_items WHERE kit_id=? ORDER BY sort, id', k.id); return its.length ? html`<p class="muted">Itens: ${its.map((x) => x.name).join(', ')}</p>` : ''; })()}${k.has_shirt ? html`<p class="muted">Camiseta: ${(await db.all('SELECT size FROM kit_sizes WHERE kit_id=? ORDER BY id', k.id)).map((s) => s.size).join(', ')}</p>` : ''}`))}
       ${products.length ? html`<h3>Produtos extras</h3><p>${products.map((p) => `${p.name} (${brl(p.price_cents)})`).join(' · ')}</p>` : ''}</section>` : ''}
     <section class="card"><h2>Retirada do kit</h2><div class="prose">${raw(paragraphs(ev.kit_pickup_info || 'A divulgar.'))}</div></section>
+    ${faq.length ? html`<section class="card faq" id="perguntas-frequentes"><h2>Perguntas frequentes</h2>${faq.map((x) => html`<details class="faq-item"><summary>${x.q}</summary><div class="prose">${raw(paragraphs(x.a))}</div></details>`)}</section>` : ''}
     <section class="card"><h2>Regulamento</h2><details><summary>Ler regulamento completo (versão ${ev.regulation_version})</summary><div class="prose">${raw(paragraphs(ev.regulation))}</div></details>
       <h3>Alterações e cancelamento</h3><div class="prose">${raw(paragraphs(ev.change_policy || ''))}${raw(paragraphs(ev.cancel_policy || ''))}</div></section>
   </div><aside class="col-side">
     <section class="card"><h2>Organização</h2>${org.logo_path ? html`<img src="/media/${org.logo_path}" alt="Logomarca de ${org.trade_name}" class="org-logo">` : ''}<p><strong>${org.trade_name || org.legal_name}</strong></p>${org.bio ? html`<p>${org.bio}</p>` : ''}${org.website ? html`<p><a href="${org.website}" rel="noopener" target="_blank">Site oficial</a></p>` : ''}</section>
     <section class="card"><h2>Atendimento</h2><p>E-mail: <a href="mailto:${ev.support_email || org.support_email}">${ev.support_email || org.support_email}</a></p><p>Telefone: ${ev.support_phone || org.support_phone}</p></section>
+    ${org?.status === 'active' ? chatWidget(req, ev) : ''}
   </aside></div>` });
 });
 /** Botão Compartilhar: nativo do celular quando houver; senão, menu com redes e copiar link. */

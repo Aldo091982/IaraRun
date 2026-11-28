@@ -18,16 +18,20 @@ const { statusBadge } = require('../lib/statusLabels');
 
 const r = express.Router();
 r.use(requireAdmin);
-const nav = (active) => html`<h1>Administração</h1><nav class="subnav" aria-label="Administração">${[['/admin', 'Visão geral'], ['/admin/organizadores', 'Organizadores'], ['/admin/usuarios', 'Usuários'], ['/admin/eventos', 'Eventos'], ['/admin/suporte', 'Suporte'], ['/admin/banners', 'Banners'], ['/admin/parametros', 'Parâmetros'], ['/admin/recebimentos', 'Recebimentos e repasses'], ['/admin/visitas', 'Visitas'], ['/admin/integracoes', 'Integrações'], ['/admin/mensagens', 'Mensagens'], ['/admin/auditoria', 'Auditoria']].map(([h, l]) => html`<a href="${h}" ${active === h ? raw('aria-current="page"') : ''}>${l}</a>`)}</nav>`;
+const nav = (active) => html`<h1>Administração</h1><nav class="subnav" aria-label="Administração">${[['/admin', 'Visão geral'], ['/admin/organizadores', 'Organizadores'], ['/admin/usuarios', 'Usuários'], ['/admin/eventos', 'Eventos'], ['/admin/suporte', 'Suporte'], ['/admin/banners', 'Banners'], ['/admin/campanhas', 'Campanhas'], ['/admin/parametros', 'Parâmetros'], ['/admin/recebimentos', 'Recebimentos e repasses'], ['/admin/visitas', 'Visitas'], ['/admin/integracoes', 'Integrações'], ['/admin/mensagens', 'Mensagens'], ['/admin/auditoria', 'Auditoria']].map(([h, l]) => html`<a href="${h}" ${active === h ? raw('aria-current="page"') : ''}>${l}</a>`)}</nav>`;
 
 // Recebimentos e repasses (regras, ajustes por organização, repasses com comprovante)
 r.use(require('./adminReceiving')(nav));
+// Central de IA (provedores, funções, limites e uso) — ligada à tela de Integrações
+r.use(require('./adminAi')(nav));
+// Campanhas dos organizadores: moderação e visão geral dos envios
+r.use(require('./adminCampaigns')(nav));
 
 const CMP = { confere: ['Confere', 'ok'], diverge: ['Diverge', 'danger'], nao_encontrado: ['Não encontrado', 'warn'] };
 function aiCard(d, a) {
   const x = json(a.result, {});
   return html`<div class="card ai-analysis"><h3>Análise com IA — ${d.original_name} ${statusBadge('analysis', a.status)}</h3>
-  <p class="muted"><strong>Sugestão automática — a decisão é de quem analisa.</strong> ${fmtDateTime(a.created_at)} · modelo ${a.model}</p>
+  <p class="muted"><strong>Sugestão automática — a decisão é de quem analisa.</strong> ${fmtDateTime(a.created_at)} · ${x.provider ? `${require('../lib/ai').providerLabel(x.provider)}${x.used_fallback ? ' (reserva)' : ''} · ` : ''}modelo ${a.model}</p>
   ${a.status === 'done' ? html`<p>Tipo detectado: <strong>${x.tipo_documento}</strong> · legibilidade ${x.legibilidade}</p>
   <p>${Object.entries(x.comparison || {}).map(([k, v]) => html`<span class="ai-field">${docAnalysis.FIELD_LABEL[k] || k}: ${badge(...(CMP[v] || [v, 'muted']))}</span> `)}</p>
   ${x.sinais_problema?.length ? html`<ul class="ai-alerts">${x.sinais_problema.map((t) => html`<li>${badge('Alerta', 'warn')} ${t}</li>`)}</ul>` : ''}
@@ -37,9 +41,10 @@ function aiCard(d, a) {
 r.get('/', async (req, res) => {
   const c = await db.one(`SELECT (SELECT COUNT(*) FROM users) users, (SELECT COUNT(*) FROM organizations) orgs, (SELECT COUNT(*) FROM organizations WHERE status='verification_pending') pending,
     (SELECT COUNT(*) FROM events WHERE status='published') published, (SELECT COUNT(*) FROM registrations WHERE status='confirmed') regs, (SELECT COALESCE(SUM(total_cents),0) FROM orders WHERE status IN ('paid','partially_refunded')) gross,
-    (SELECT COUNT(*) FROM support_tickets WHERE status='open') tickets, (SELECT COUNT(*) FROM payment_exceptions WHERE status='open') exc`);
+    (SELECT COUNT(*) FROM support_tickets WHERE status='open' AND kind='platform') tickets, (SELECT COUNT(*) FROM payment_exceptions WHERE status='open') exc, (SELECT COUNT(*) FROM campaigns WHERE status='pending_approval') camp`);
   res.page({ title: 'Administração', wide: true, body: html`${nav('/admin')}<section class="kpis">${[['Usuários', c.users], ['Organizadores', c.orgs], ['Verificações pendentes', c.pending], ['Eventos publicados', c.published], ['Inscrições confirmadas', c.regs], ['Volume confirmado', brl(c.gross)], ['Suporte aberto', c.tickets], ['Exceções de pagamento', c.exc]].map(([l, v]) => html`<div class="kpi"><span>${l}</span><strong>${String(v)}</strong></div>`)}</section>
-  ${c.pending ? html`<p><a class="btn" href="/admin/organizadores?status=verification_pending">Analisar ${c.pending} verificação(ões)</a></p>` : ''}` });
+  ${c.pending ? html`<p><a class="btn" href="/admin/organizadores?status=verification_pending">Analisar ${c.pending} verificação(ões)</a></p>` : ''}
+  ${c.camp ? html`<p><a class="btn" href="/admin/campanhas#pendentes">Analisar ${c.camp} campanha(s) de organizadores</a></p>` : ''}` });
 });
 
 r.get('/organizadores', async (req, res) => {
@@ -90,7 +95,7 @@ r.post('/documentos/:id', async (req, res) => {
 });
 r.post('/documentos/:id/analisar-ia', async (req, res) => {
   const d = await db.one('SELECT * FROM documents WHERE id=?', Number(req.params.id)); if (!d) throw new NotFound();
-  if (!docAnalysis.enabled()) throw new UserError('Ative a integração "Análise de documentos com IA" e informe a chave da API.');
+  if (!docAnalysis.enabled()) throw new UserError('Ative a função "Análise de documentos" e um provedor em Integrações › Central de IA.');
   const r0 = await docAnalysis.runForDocument(d.id, { req, userId: req.user.id });
   res.flash(r0.status === 'done' ? 'success' : 'error', r0.status === 'done' ? 'Análise concluída. Confira a sugestão abaixo; a decisão é sua.' : `Documento não analisado: ${r0.reason}`);
   res.redirect(303, `/admin/organizadores/${d.org_id}`);
@@ -166,11 +171,11 @@ r.get('/eventos', async (req, res) => {
   <h2>Exceções de pagamento abertas</h2>${table(['Pedido', 'Evento', 'Motivo'], exc.map((x) => [x.code, x.name, x.reason]), { emptyMsg: 'Nenhuma.' })}` });
 });
 r.get('/suporte', async (req, res) => {
-  const t = await db.all('SELECT t.*, u.name, u.email, o.trade_name FROM support_tickets t JOIN users u ON u.id=t.user_id LEFT JOIN organizations o ON o.id=t.org_id ORDER BY t.status=\'open\' DESC, t.id DESC');
+  const t = await db.all('SELECT t.*, u.name, u.email, o.trade_name FROM support_tickets t JOIN users u ON u.id=t.user_id LEFT JOIN organizations o ON o.id=t.org_id WHERE t.kind=\'platform\' ORDER BY t.status=\'open\' DESC, t.id DESC'); // dúvidas de atletas vão para o organizador do evento (aba Atendente virtual)
   res.page({ title: 'Suporte', wide: true, body: html`${nav('/admin/suporte')}${table(['Data', 'De', 'Assunto', 'Mensagem', 'Resposta'], t.map((x) => [fmtDateTime(x.created_at), `${x.name}${x.trade_name ? ` · ${x.trade_name}` : ''}`, x.subject, x.body, x.status === 'open' ? html`<form method="post" action="/admin/suporte/${x.id}" class="inline">${csrf(req)}<input name="response" required aria-label="Resposta"> <button class="btn btn-sm">Responder</button></form>` : x.response]), { emptyMsg: 'Nenhuma solicitação.' })}` });
 });
 r.post('/suporte/:id', async (req, res) => {
-  const t = await db.one('SELECT t.*, u.email FROM support_tickets t JOIN users u ON u.id=t.user_id WHERE t.id=?', Number(req.params.id)); if (!t) throw new NotFound();
+  const t = await db.one("SELECT t.*, u.email FROM support_tickets t JOIN users u ON u.id=t.user_id WHERE t.id=? AND t.kind='platform'", Number(req.params.id)); if (!t) throw new NotFound();
   await db.run("UPDATE support_tickets SET status='answered', response=? WHERE id=?", String(req.body.response).slice(0, 4000), t.id);
   await sendMail(t.email, `Resposta do suporte: ${t.subject}`, String(req.body.response));
   await audit(req, 'admin.support_answered', { orgId: t.org_id, entity: 'ticket', entityId: t.id });
@@ -187,6 +192,9 @@ r.get('/parametros', async (req, res) => {
   ${field('publish_requires_active', 'Publicar exige organizador verificado (ativo)', { type: 'checkbox', value: s.publish_requires_active })}
   ${field('require_identity_document', 'Exigir documento oficial do responsável', { type: 'checkbox', value: s.require_identity_document })}
   ${field('commercial_conditions', 'Condições comerciais exibidas na página para organizadores', { type: 'textarea', value: s.commercial_conditions })}
+  <fieldset id="campanhas"><legend>Campanhas dos organizadores (e-mail, WhatsApp e SMS)</legend>
+  ${field('campaigns_require_approval', 'Campanhas de organizadores precisam de aprovação', { type: 'checkbox', value: s.campaigns_require_approval, hint: 'Recomendado. Com a opção ligada, nenhuma campanha sai antes de ser aprovada em Administração › Campanhas.' })}
+  ${field('campaign_daily_limit', 'Limite de mensagens de campanha por organização por dia', { type: 'number', value: s.campaign_daily_limit, attrs: 'min="0" max="100000" step="1"', hint: 'Horário de Brasília. O que passar do limite continua no dia seguinte. 0 = nenhuma mensagem.' })}</fieldset>
   <button class="btn">Salvar parâmetros</button></form></section>` });
 });
 r.post('/parametros', async (req, res) => {
@@ -199,6 +207,9 @@ r.post('/parametros', async (req, res) => {
   await db.setSetting('publish_requires_active', !!b.publish_requires_active);
   await db.setSetting('require_identity_document', !!b.require_identity_document);
   await db.setSetting('commercial_conditions', String(b.commercial_conditions || DEFAULT_SETTINGS.commercial_conditions).slice(0, 2000));
+  await db.setSetting('campaigns_require_approval', !!b.campaigns_require_approval);
+  const lim = Number(b.campaign_daily_limit);
+  await db.setSetting('campaign_daily_limit', b.campaign_daily_limit === undefined || b.campaign_daily_limit === '' || !Number.isFinite(lim) ? DEFAULT_SETTINGS.campaign_daily_limit : Math.max(0, Math.min(100000, Math.floor(lim))));
   await audit(req, 'admin.settings_changed', { detail: { before, after: await settings() } });
   res.flash('success', 'Parâmetros salvos.');
   res.redirect(303, '/admin/parametros');
@@ -234,7 +245,6 @@ function integrationStatus(id) {
     case 'google': return [{ live: 'Ativo', simulator: 'Simulador local (demonstração)', disabled: 'Desativado: botão do Google oculto' }[m.google.mode], m.google.mode === 'live' ? 'ok' : 'warn'];
     case 'cnpj': { const p = require('../lib/cnpjProvider').current(); return p ? [`Ativa: ${p.name}`, 'ok'] : [m.cnpj.provider === 'http' ? 'Outro fornecedor sem endereço da API: manual' : 'Manual: dados ficam pendentes de verificação', 'warn']; }
     case 'cep': return m.cep.provider ? ['Ativa: ViaCEP (reserva BrasilAPI)', 'ok'] : ['Desativada: endereço preenchido manualmente', 'muted'];
-    case 'doc_ai': return docAnalysis.enabled() ? [docAnalysis.autoEnabled() ? 'Ativa (automática ao receber)' : 'Ativa (pelo botão)', 'ok'] : [m.docAi.enabled === 'on' ? 'Ativada sem chave da API: não analisa' : 'Desativada', m.docAi.enabled === 'on' ? 'warn' : 'muted'];
     case 'youtube': {
       if (m.youtube.enabled !== 'on') return ['Desativado: vídeos ocultos', 'muted'];
       if (!m.youtube.apiKey) return ['Ativo, sem chave: vídeos não conferidos', 'info'];
@@ -253,9 +263,11 @@ const { integrationField, copyField } = require('../views/integrationField');
 r.get('/integracoes', async (req, res) => {
   const open = String(req.query.abrir || '');
   await require('../lib/youtube').loadKeyCheck();
+  await require('../lib/ai').loadChecks(); // resultado dos testes dos provedores de IA, para o resumo da Central de IA
+  const specs = integrations.SPEC.filter((s) => s.page !== 'ia'); // os de IA ficam na Central de IA
   const groups = [...new Set(integrations.SPEC.map((s) => s.group))];
   const cards = {};
-  for (const s of integrations.SPEC) {
+  for (const s of specs) {
     const fields = await integrations.formState(s.id);
     const [label, tone] = integrationStatus(s.id);
     const tests = s.id === 'mail' ? html`<form method="post" action="/admin/integracoes/mail/teste" class="test-form">${csrf(req)}<label for="t-mail">Enviar e-mail de teste para</label><div class="test-row"><input type="email" id="t-mail" name="to" value="${req.user.email}" required><button class="btn btn-ghost">Enviar teste</button></div></form>`
@@ -265,8 +277,7 @@ r.get('/integracoes', async (req, res) => {
       : s.id === 'youtube' ? html`<form method="post" action="/admin/integracoes/youtube/teste" class="test-form">${csrf(req)}<button class="btn btn-ghost">Testar chave</button></form>`
       : s.id === 'pix_bank' ? pixBankPanel(req)
       : s.id === 'mercadopago' ? mpOauthPanel()
-      : s.id === 'payment_methods' ? paymentMethodsWarning()
-      : s.id === 'doc_ai' ? html`<div class="alert alert-warn">O documento é enviado à Anthropic para leitura. Só ative com base legal e consentimento dos titulares; há custo por uso. O resultado é uma sugestão automática: a decisão é de quem analisa.</div><form method="post" action="/admin/integracoes/doc_ai/teste" class="test-form">${csrf(req)}<button class="btn btn-ghost">Testar conexão (chamada mínima)</button></form>` : '';
+      : s.id === 'payment_methods' ? paymentMethodsWarning() : '';
     cards[s.id] = html`<details class="card integration" id="int-${s.id}" ${open === s.id ? 'open' : ''}>
       <summary><span class="int-title">${s.title}</span>${badge(label, tone)}</summary>
       <p class="muted">${s.help.replaceAll('{BASE}', config.baseUrl)}</p>
@@ -276,10 +287,17 @@ r.get('/integracoes', async (req, res) => {
   const wh = await db.all('SELECT * FROM webhook_events ORDER BY id DESC LIMIT 30');
   res.page({ title: 'Integrações', wide: true, body: html`${nav('/admin/integracoes')}
   ${tip('Senhas, tokens e chaves ficam criptografados no banco e nunca aparecem de volta na tela. As alterações valem na hora, sem reiniciar o site, e ficam registradas na auditoria.')}
-  ${groups.map((g) => html`<h2 class="int-group">${g}</h2>${integrations.SPEC.filter((s) => s.group === g).map((s) => cards[s.id])}`)}
+  ${groups.map((g) => html`<h2 class="int-group">${g}</h2>${g === 'Inteligência artificial' ? aiHubCard() : specs.filter((s) => s.group === g).map((s) => cards[s.id])}`)}
   <section class="card"><h2>Últimos webhooks recebidos</h2>${table(['Data', 'Provedor', 'Recurso', 'Assinatura', 'Resultado'], wh.map((w) => [fmtDateTime(w.received_at), w.provider, w.resource_id, w.signature_ok ? 'válida' : 'inválida', w.result || '—']))}</section>` });
 });
 
+/** Cartão de entrada da Central de IA (provedores e funções têm tela própria em /admin/ia). */
+function aiHubCard() {
+  const [label, tone] = require('./adminAi').summary();
+  return html`<section class="card integration" id="int-central-ia"><div class="int-hub"><span class="int-title">Central de IA</span>${badge(label, tone)}</div>
+    <p class="muted">Claude (Anthropic), OpenAI, Google Gemini e serviços compatíveis com OpenAI (DeepSeek, Groq, OpenRouter...). Para cada função — análise de documentos, assistente de conteúdo, agente de divulgação e atendente virtual — escolha o provedor principal e o de reserva, ligue ou desligue e defina o limite mensal por organização. Mostra o uso do mês.</p>
+    <p><a class="btn" href="/admin/ia">Abrir a Central de IA</a></p></section>`;
+}
 /** Conexão das contas Mercado Pago dos organizadores (OAuth/marketplace). */
 function mpOauthPanel() {
   const ready = require('../lib/mpOauth').ready();
@@ -377,12 +395,8 @@ r.post('/integracoes/youtube/teste', async (req, res) => {
   await audit(req, 'integration.test', { entity: 'integration', entityId: 'youtube', detail: { ok } });
   res.redirect(303, '/admin/integracoes?abrir=youtube#int-youtube');
 });
-r.post('/integracoes/doc_ai/teste', async (req, res) => {
-  try { await docAnalysis.testConnection(); res.flash('success', 'Conexão com a API da Anthropic funcionando.'); }
-  catch (e) { res.flash('error', `Falha no teste: ${String(e.message).slice(0, 200)}`); }
-  await audit(req, 'integration.test', { entity: 'integration', entityId: 'doc_ai' });
-  res.redirect(303, '/admin/integracoes?abrir=doc_ai#int-doc_ai');
-});
+// Endereço antigo da integração "Análise de documentos com IA": agora na Central de IA
+r.post('/integracoes/doc_ai/teste', (req, res) => res.redirect(303, '/admin/ia?abrir=ai_fn_doc_analysis#int-ai_fn_doc_analysis'));
 r.post('/integracoes/mail/teste', async (req, res) => {
   const to = String(req.body.to || '').trim();
   try { await delivery.testEmail(to); res.flash('success', `E-mail de teste enviado para ${to}. Confira a caixa de entrada e o spam.`); }
@@ -417,14 +431,15 @@ r.post('/integracoes/:id', async (req, res) => {
   const summary = await integrations.save(id, req.body);
   await audit(req, 'integration.updated', { entity: 'integration', entityId: id, detail: summary });
   res.flash('success', `${integrations.byId[id].title}: configuração salva e aplicada.`);
-  res.redirect(303, `/admin/integracoes?abrir=${encodeURIComponent(id)}#int-${id}`);
+  const page = integrations.byId[id].page === 'ia' ? '/admin/ia' : '/admin/integracoes';
+  res.redirect(303, `${page}?abrir=${encodeURIComponent(id)}#int-${id}`);
 });
 
 // Mensagens enviadas: só destinatário, assunto e situação (o conteúdo pode ter links de acesso pessoais)
 r.get('/mensagens', async (req, res) => {
   const mails = await db.all('SELECT id, to_email, subject, category, status, attempts, error, created_at, sent_at FROM outbox ORDER BY id DESC LIMIT 100');
   const msgs = await db.all('SELECT id, channel, to_phone, category, status, error, created_at, sent_at FROM message_log ORDER BY id DESC LIMIT 100');
-  const ST = { local: ['Só registrado (sem SMTP)', 'muted'], queued: ['Na fila', 'info'], sending: ['Enviando', 'info'], retry: ['Nova tentativa', 'warn'], sent: ['Enviado', 'ok'], failed: ['Falhou', 'danger'] };
+  const ST = { local: ['Só registrado (não enviado: sem provedor ou fora de produção)', 'muted'], queued: ['Na fila', 'info'], sending: ['Enviando', 'info'], retry: ['Nova tentativa', 'warn'], sent: ['Enviado', 'ok'], failed: ['Falhou', 'danger'], cancelled: ['Cancelado', 'muted'] };
   const st = (s) => badge(...(ST[s] || [s, 'muted']));
   const maskPhone = (p) => String(p || '').replace(/(\+\d{2})(\d{2})\d+(\d{4})$/, '$1 $2 •••• $3');
   res.page({ title: 'Mensagens', wide: true, body: html`${nav('/admin/mensagens')}
@@ -434,7 +449,8 @@ r.get('/mensagens', async (req, res) => {
 });
 r.post('/mensagens/reenviar', async (req, res) => {
   const r1 = await db.run("UPDATE outbox SET status='retry', attempts=0 WHERE status='failed'");
-  await db.run(`UPDATE message_log m SET status='queued', attempts=0 FROM users u WHERE u.id=m.user_id AND m.status='failed' AND COALESCE((u.notify_prefs::jsonb ->> m.channel), 'false') = 'true'`);
+  // códigos de confirmação de telefone (category verification) vencem em minutos: não são reenviados
+  await db.run(`UPDATE message_log m SET status='queued', attempts=0 FROM users u WHERE u.id=m.user_id AND m.status='failed' AND m.category<>'verification' AND COALESCE((u.notify_prefs::jsonb ->> m.channel), 'false') = 'true'`);
   delivery.kick();
   await audit(req, 'messages.retry', { detail: { emails: r1.changes } });
   res.flash('info', 'Mensagens com falha voltaram para a fila de envio.');

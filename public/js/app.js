@@ -13,6 +13,27 @@
   $$('[data-print]').forEach((b) => b.addEventListener('click', () => window.print()));
   $$('form[data-confirm]').forEach((f) => f.addEventListener('submit', (e) => { if (!confirm(f.dataset.confirm)) e.preventDefault(); }));
   $$('button[data-confirm]').forEach((b) => b.addEventListener('click', (e) => { if (!confirm(b.dataset.confirm)) e.preventDefault(); }));
+  // Envios demorados (IA): o botão avisa que está trabalhando e um segundo clique não manda outro pedido.
+  // Registrado depois de data-confirm: se a pessoa cancelar a confirmação, o envio nem começa.
+  $$('form[data-busy]').forEach((f) => {
+    let sent = false;
+    const b = f.querySelector('button:not([type=button])'); const st = f.querySelector('[data-busy-status]');
+    const label = b ? b.textContent : ''; const idle = st ? st.textContent : '';
+    f.addEventListener('submit', (e) => {
+      if (e.defaultPrevented) return;
+      if (sent) { e.preventDefault(); return; }
+      sent = true;
+      if (b) { b.setAttribute('aria-disabled', 'true'); b.classList.add('is-busy'); b.textContent = f.dataset.busyLabel || 'Gerando…'; }
+      if (st) st.textContent = f.dataset.busy;
+    });
+    // Voltar pelo navegador (página restaurada da memória): o formulário volta a aceitar envio
+    window.addEventListener('pageshow', (e) => {
+      if (!e.persisted) return;
+      sent = false;
+      if (b) { b.removeAttribute('aria-disabled'); b.classList.remove('is-busy'); b.textContent = label; }
+      if (st) st.textContent = idle;
+    });
+  });
 
   // Prévia de imagem
   $$('input[type=file][data-preview]').forEach((inp) => inp.addEventListener('change', () => {
@@ -230,6 +251,95 @@
     try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = b.dataset.copied || 'Link copiado!'; } catch (e) { const i = b.parentElement && b.parentElement.querySelector('input'); if (i) { i.focus(); i.select(); } b.textContent = 'Selecione e copie'; }
     setTimeout(() => { b.textContent = label; }, 2500);
   }));
+
+  // Copiar o conteúdo atual de um campo (rascunhos do agente de divulgação, já com as edições)
+  $$('[data-copy-from]').forEach((b) => b.addEventListener('click', async () => {
+    const src = document.getElementById(b.dataset.copyFrom); if (!src) return;
+    const label = b.textContent;
+    try { await navigator.clipboard.writeText(src.value); b.textContent = b.dataset.copied || 'Copiado!'; } catch (e) { src.focus(); src.select(); b.textContent = 'Selecione e copie'; }
+    setTimeout(() => { b.textContent = label; }, 2500);
+  }));
+  // Campanhas: botões que inserem {nome}, {evento}, {data} e {link} na posição do cursor (sem JS, digita-se)
+  $$('[data-vars-for]').forEach((box) => {
+    const ta = document.getElementById(box.dataset.varsFor); if (!ta) return;
+    box.hidden = false;
+    $$('[data-insert-var]', box).forEach((b) => b.addEventListener('click', () => {
+      const v = b.dataset.insertVar || ''; const s = typeof ta.selectionStart === 'number' ? ta.selectionStart : ta.value.length; const e = typeof ta.selectionEnd === 'number' ? ta.selectionEnd : s;
+      ta.value = ta.value.slice(0, s) + v + ta.value.slice(e); ta.focus(); try { ta.selectionStart = ta.selectionEnd = s + v.length; } catch (err) { /* campo sem seleção */ }
+    }));
+  });
+  // Contador do X (links contam 23 caracteres)
+  $$('textarea[data-x-count]').forEach((ta) => {
+    const hint = document.getElementById(ta.id + '-hint'); if (!hint) return;
+    ta.addEventListener('input', () => {
+      const n = ta.value.replace(/\b(?:https?:\/\/|www\.)[^\s<>"']+/gi, 'x'.repeat(23)).length;
+      hint.textContent = n + ' de 280 caracteres (no X, cada link conta 23).' + (n > 280 ? ' Passou do limite.' : '');
+    });
+  });
+
+  // Atendente virtual: sem JS é um formulário comum; aqui vira painel com botão (aria-expanded), foco
+  // gerenciado (abre no campo da pergunta, Esc fecha e volta ao botão) e respostas anunciadas (aria-live).
+  // Pergunta e resposta entram como texto (textContent): nada da resposta vira HTML.
+  $$('[data-ai-chat]').forEach((box) => {
+    const toggle = $('[data-ai-chat-open]', box); const panel = $('[data-ai-chat-panel]', box);
+    const form = $('[data-ai-chat-form]', box); const log = $('[data-ai-chat-log]', box);
+    const status = $('[data-ai-chat-status]', box); const closeBtn = $('[data-ai-chat-close]', box);
+    const contact = $('[data-ai-contact]', box); const contactMsg = $('[data-ai-contact-msg]', box);
+    if (!toggle || !panel || !form || !log || !window.fetch || !window.URLSearchParams) return;
+    const ta = $('textarea', form); const send = $('button', form); const openLabel = toggle.textContent; const sendLabel = send.textContent;
+    const hintId = ta.getAttribute('aria-describedby') || '';
+    // Status visível (e anunciado): validação, "buscando" e avisos; ligado ao campo enquanto houver mensagem
+    const say = (t, invalid = false) => {
+      if (status) status.textContent = t;
+      ta.setAttribute('aria-describedby', t && status ? `${hintId} ${status.id}`.trim() : hintId);
+      if (invalid) ta.setAttribute('aria-invalid', 'true'); else ta.removeAttribute('aria-invalid');
+    };
+    let busy = false;
+    const setBusy = (on) => {
+      busy = on; // aria-disabled em vez de disabled: o botão com o foco não some do teclado durante a espera
+      if (on) { send.setAttribute('aria-disabled', 'true'); send.textContent = 'Buscando…'; } else { send.removeAttribute('aria-disabled'); send.textContent = sendLabel; }
+    };
+    const openContact = (q) => { if (contactMsg && !contactMsg.value) contactMsg.value = q; if (contact) contact.open = true; };
+    const setOpen = (open) => {
+      panel.hidden = !open; toggle.setAttribute('aria-expanded', String(open));
+      toggle.textContent = open ? 'Fechar o atendente virtual' : openLabel;
+      (open ? ta : toggle).focus();
+    };
+    panel.hidden = true; toggle.hidden = false; toggle.setAttribute('aria-expanded', 'false'); if (closeBtn) closeBtn.hidden = false;
+    toggle.addEventListener('click', () => setOpen(panel.hidden));
+    if (closeBtn) closeBtn.addEventListener('click', () => setOpen(false));
+    panel.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); setOpen(false); } });
+    const bubble = (cls, who, text) => {
+      const d = document.createElement('div'); d.className = 'ai-msg ' + cls;
+      const s = document.createElement('strong'); s.textContent = who;
+      const p = document.createElement('p'); p.className = 'ai-answer'; p.textContent = text;
+      d.appendChild(s); d.appendChild(p); log.appendChild(d); log.scrollTop = log.scrollHeight;
+    };
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (busy) return;
+      const q = ta.value.trim();
+      if (q.length < 3) { say('Escreva sua pergunta (pelo menos 3 caracteres).', true); ta.focus(); return; }
+      setBusy(true); say('Buscando a resposta… pode levar alguns segundos.');
+      bubble('ai-msg-q', 'Você', q);
+      try {
+        const r = await fetch(form.action, { method: 'POST', headers: { Accept: 'application/json' }, credentials: 'same-origin', body: new URLSearchParams(new FormData(form)) });
+        if (!(r.headers.get('content-type') || '').includes('application/json')) throw new Error('resposta inesperada');
+        const j = await r.json();
+        const invalid = j.error === 'empty' || j.error === 'too_long';
+        if (j.ok && (j.outcome === 'limit' || j.outcome === 'error')) {
+          // aviso do sistema (limite ou falha técnica): não é resposta da IA
+          bubble('ai-msg-err', 'Aviso', j.answer); openContact(q);
+          say('O atendente virtual está indisponível agora. Você pode falar com o organizador logo abaixo.');
+        } else if (j.ok) {
+          bubble('ai-msg-a', j.ai ? 'Atendente virtual (resposta gerada por IA)' : 'Atendente virtual', j.answer);
+          ta.value = '';
+          if (!j.known) { openContact(q); say('Não encontrei a resposta nas informações do evento. Você pode falar com o organizador logo abaixo.'); } else say('');
+        } else { bubble('ai-msg-err', 'Aviso', j.message || 'Não foi possível responder agora.'); say(invalid ? j.message : '', invalid); }
+      } catch (err) { bubble('ai-msg-err', 'Aviso', 'Não foi possível enviar a pergunta. Recarregue a página e tente de novo.'); say(''); }
+      setBusy(false); ta.focus();
+    });
+  });
 
   // Pix: consulta a situação do pedido e segue para o pedido quando o banco confirmar
   $$('[data-pix-poll]').forEach((box) => {

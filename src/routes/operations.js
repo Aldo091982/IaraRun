@@ -14,6 +14,9 @@ const { audit, sendMail } = require('../lib/core');
 const { requireOrg, upload, csrfAfterMultipart } = require('../lib/guards');
 const { csrf, field, badge, table, tip, empty, errorsBox } = require('../views/layout');
 const share = require('../lib/share');
+const ai = require('../lib/ai');
+const promoAgent = require('../lib/promoAgent');
+const attendant = require('../lib/attendant');
 const QRCode = require('qrcode');
 
 const r = express.Router();
@@ -24,7 +27,7 @@ const REG_STATUS = { reserved: ['Reservada (aguardando pagamento)', 'warn'], con
 const REQ_TYPE = { cancel: 'Cancelamento com reembolso', modality: 'Troca de modalidade', shirt: 'Troca de camiseta', transfer: 'Transferência de titularidade' };
 async function ev(req, p) { const e = await eventForOrg(Number(req.params.id), req.org.id); if (p) assertCan(req.member, p, e.id); else if (req.member.eventIds && !req.member.eventIds.includes(e.id)) assertCan(req.member, '__none__', e.id); return e; }
 const tabs = async (req, e, active) => html`<p><a href="/organizador/eventos">← Eventos</a></p><div class="org-head"><div><h1>${e.name}</h1><p class="muted">${fmtDateTime(e.start_utc, e.timezone)} · ${e.city || ''}/${e.state || ''}</p></div>${badge(PUBLIC_STATUS[await publicStatus(e)].label, PUBLIC_STATUS[await publicStatus(e)].tone)}</div>
-<nav class="subnav" aria-label="Evento">${[['', 'Visão geral', null], ['/inscritos', 'Inscritos', 'registrations'], ['/solicitacoes', 'Solicitações', 'registrations'], ['/comunicacao', 'Comunicação', 'communication'], ['/divulgacao', 'Divulgação', 'communication'], ['/checkin', 'Kits e check-in', 'kits'], ['/estoque', 'Estoque do kit', 'kits'], ['/resultados', 'Resultados', 'timing']].filter(([, , p]) => !p || can(req.member, p, e.id)).map(([h, l]) => html`<a href="/organizador/eventos/${e.id}${h}" ${active === h ? raw('aria-current="page"') : ''}>${l}</a>`)}</nav>`;
+<nav class="subnav" aria-label="Evento">${[['', 'Visão geral', null], ['/inscritos', 'Inscritos', 'registrations'], ['/solicitacoes', 'Solicitações', 'registrations'], ['/comunicacao', 'Comunicação', 'communication'], ['/divulgacao', 'Divulgação', 'communication'], ['/campanhas', 'Campanhas', 'communication'], ['/atendente', 'Atendente virtual', 'registrations'], ['/checkin', 'Kits e check-in', 'kits'], ['/estoque', 'Estoque do kit', 'kits'], ['/resultados', 'Resultados', 'timing']].filter(([, , p]) => !p || can(req.member, p, e.id)).map(([h, l]) => html`<a href="/organizador/eventos/${e.id}${h}" ${active === h ? raw('aria-current="page"') : ''}>${l}</a>`)}</nav>`;
 
 r.get('/eventos/:id', async (req, res) => {
   const e = await ev(req); const s = await eventStats(e.id);
@@ -157,7 +160,7 @@ r.get('/eventos/:id/divulgacao', async (req, res) => {
   const e = await ev(req, 'communication');
   await share.defaultLink(e, req.user.id);
   const links = await db.all(`SELECT l.*, (SELECT COUNT(*) FROM registrations g JOIN orders o ON o.id=g.order_id WHERE o.share_link_id=l.id AND g.status='confirmed') regs
-    FROM share_links l WHERE l.event_id=? ORDER BY l.is_default DESC, l.id`, e.id);
+    FROM share_links l WHERE l.event_id=? AND NOT EXISTS (SELECT 1 FROM campaigns c WHERE c.share_link_id=l.id) ORDER BY l.is_default DESC, l.id`, e.id);
   const coupons = await db.all('SELECT code FROM coupons WHERE event_id=? AND active=1 ORDER BY code', e.id);
   const meta = share.eventMeta(e); const text = share.shortText(e);
   const host = new URL(require('../config').baseUrl).host;
@@ -175,6 +178,7 @@ r.get('/eventos/:id/divulgacao', async (req, res) => {
     ${field('coupon_code', 'Cupom pré-preenchido (opcional)', { id: 'sl-coupon', options: [['', 'Nenhum'], ...coupons.map((c) => [c.code, c.code])], hint: coupons.length ? 'O cupom já vem preenchido na inscrição.' : 'Cadastre cupons na etapa Pagamentos do evento.' })}
     <div class="row">${field('utm_source', 'utm_source (opcional)', { id: 'sl-src', placeholder: 'instagram' })}${field('utm_medium', 'utm_medium', { id: 'sl-med', placeholder: 'social' })}${field('utm_campaign', 'utm_campaign', { id: 'sl-camp', placeholder: 'lote-1' })}</div>
     <button class="btn">Criar link</button></form></details></section></div>
+  ${await agentBlock(req, e, links.find((l) => l.is_default) || links[0])}
   ${await highlightBlock(req, e)}
   <section class="card"><h2>Seus links</h2>${links.length ? html`<ul class="share-links">${links.map((l) => { const url = share.shortUrl(l); return html`<li class="share-link ${l.active ? '' : 'is-off'}">
     <div class="sl-head"><strong>${l.label}</strong> ${l.is_default ? badge('Padrão', 'info') : ''} ${l.active ? '' : badge('Desativado', 'muted')}
@@ -184,7 +188,7 @@ r.get('/eventos/:id/divulgacao', async (req, res) => {
     ${l.active ? html`<div class="share-buttons" role="group" aria-label="Compartilhar ${l.label}">${share.shareTargets(url, e.name, text).map(([k, lb, href]) => html`<a class="share-btn share-${k}" href="${href}" rel="noopener" target="_blank">${lb}</a>`)}
       <a class="share-btn" href="/organizador/eventos/${e.id}/divulgacao/${l.id}/qr.png" download="qrcode-${l.code}.png">QR Code (PNG)</a></div>` : ''}
     <form method="post" action="/organizador/eventos/${e.id}/divulgacao/${l.id}/status" class="inline">${csrf(req)}<button class="linklike ${l.active ? 'danger' : ''}">${l.active ? 'Desativar link' : 'Reativar link'}</button></form></li>`; })}</ul>` : empty('Nenhum link criado.')}
-  <p class="muted">Cliques contam uma vez a cada 30 minutos por pessoa; robôs das redes que geram a prévia não contam. Inscrições contam quando o pedido feito a partir do link é confirmado.</p></section>` });
+  <p class="muted">Cliques contam uma vez a cada 30 minutos por pessoa; robôs das redes que geram a prévia não contam. Inscrições contam quando o pedido feito a partir do link é confirmado. Os links das campanhas (e-mail, WhatsApp e SMS) aparecem com os resultados na aba <a href="/organizador/eventos/${e.id}/campanhas">Campanhas</a>.</p></section>` });
 });
 // Pedido de destaque na página inicial (analisado pela administração em Administração › Banners)
 const HL_STATUS = { pending: ['Aguardando análise', 'warn'], approved: ['Aprovado', 'ok'], rejected: ['Recusado', 'danger'] };
@@ -247,11 +251,161 @@ r.get('/eventos/:id/divulgacao/:lid/qr.png', async (req, res) => {
   res.type('png').attachment(`qrcode-${e.slug}-${l.code}.png`).set('Cache-Control', 'private, no-store').send(png);
 });
 
+// ---------- Agente de divulgação (IA): rascunhos para Instagram, WhatsApp, e-mail e X ----------
+const AI_DRAFT_BADGE = 'Gerado por IA — revise antes de publicar ou enviar';
+/** Funções de IA do organizador só para organização ativa (verificada pela plataforma). null = pode usar. */
+const aiOrgBlock = (org) => (org?.status === 'active' ? null : 'As funções de inteligência artificial ficam disponíveis depois que a plataforma verificar e ativar a sua organização.');
+/** Por que o agente de divulgação não gera agora (null = pode gerar). Distingue desativado de indisponível. */
+function promoBlock(org) {
+  if (!ai.featureEnabled('promo')) return 'A administração da plataforma não ativou o agente de divulgação.';
+  if (!ai.featureReady('promo')) return 'O agente de divulgação está temporariamente indisponível na plataforma. Tente mais tarde.';
+  return aiOrgBlock(org);
+}
+/** Aviso de espera dos botões que chamam a IA (public/js/app.js: form[data-busy]). */
+const BUSY = 'Gerando com IA… pode levar até 2 minutos. Não feche a página.';
+const busyHint = () => html`<p class="hint busy-hint" data-busy-status aria-live="polite">Pode levar até 2 minutos.</p>`;
+function draftItem(req, e, d) {
+  const base = `/organizador/eventos/${e.id}/divulgacao/rascunhos/${d.id}`;
+  const enc = encodeURIComponent;
+  const camp = promoAgent.campaignHref(e, d);
+  const opens = d.kind === 'whatsapp' ? [['Abrir no WhatsApp', `https://wa.me/?text=${enc(d.text)}`]]
+    : d.kind === 'x' ? [['Abrir no X', `https://twitter.com/intent/tweet?text=${enc(d.text)}`]]
+    : d.kind === 'email' ? [['Abrir no programa de e-mail', `mailto:?subject=${enc(d.subject || e.name)}&body=${enc(d.text)}`]] : [];
+  return html`<article class="ai-draft" id="rascunho-${d.id}" aria-labelledby="dr-h-${d.id}">
+  <header class="ai-draft-head"><h3 id="dr-h-${d.id}">${promoAgent.CHANNELS[d.kind] || d.kind}</h3>${badge(AI_DRAFT_BADGE, 'info')}${d.edited_at ? html` ${badge('Editado', 'muted')}` : ''}
+    <span class="muted">Tom ${promoAgent.TONES[d.tone]?.label?.toLowerCase() || '—'} · ${fmtDateTime(d.created_at)}${d.author ? ` · ${d.author}` : ''}${d.provider ? ` · ${ai.providerLabel(d.provider)}` : ''}</span></header>
+  <form method="post" action="${base}">${csrf(req)}
+    ${d.kind === 'email' ? field('subject', 'Assunto', { value: d.subject, id: `dr-s-${d.id}`, attrs: 'maxlength="150"' }) : ''}
+    ${field('text', d.kind === 'email' ? 'Texto do e-mail' : 'Texto', { type: 'textarea', rows: d.kind === 'x' ? 3 : 7, value: d.text, id: `dr-t-${d.id}`, attrs: `maxlength="6000"${d.kind === 'x' ? ' data-x-count' : ''}`, hint: d.kind === 'x' ? `${promoAgent.xLength(d.text)} de ${promoAgent.X_MAX} caracteres (no X, cada link conta 23).` : '' })}
+    <div class="ai-draft-actions"><button class="btn btn-sm">Salvar edição</button>
+      <button type="button" class="btn btn-ghost btn-sm" data-copy-from="dr-t-${d.id}" data-copied="Texto copiado!">Copiar texto</button>
+      ${d.kind === 'email' ? html`<button type="button" class="btn btn-ghost btn-sm" data-copy-from="dr-s-${d.id}" data-copied="Assunto copiado!">Copiar assunto</button>` : ''}
+      ${opens.map(([l, href]) => html`<a class="btn btn-ghost btn-sm" href="${href}" rel="noopener" target="_blank">${l}</a>`)}
+      ${camp ? html`<a class="btn btn-ghost btn-sm" href="${camp}">Usar em uma campanha</a>` : ''}</div></form>
+  <form method="post" action="${base}/excluir" class="inline" data-confirm="Excluir este rascunho?">${csrf(req)}<button class="linklike danger" aria-label="Excluir rascunho de ${promoAgent.CHANNELS[d.kind] || d.kind}">Excluir rascunho</button></form></article>`;
+}
+async function agentBlock(req, e, link) {
+  const blocked = promoBlock(req.org);
+  const drafts = await db.all('SELECT d.*, u.name author FROM ai_drafts d LEFT JOIN users u ON u.id=d.created_by WHERE d.event_id=? AND d.org_id=? ORDER BY d.id DESC LIMIT 20', e.id, req.org.id);
+  const url = link ? share.shortUrl(link) : null;
+  if (blocked && !drafts.length) return html`<section class="card" id="agente"><h2>Agente de divulgação</h2><p class="muted">Sugere textos para Instagram, WhatsApp, e-mail e X com inteligência artificial. Indisponível: ${blocked}</p></section>`;
+  return html`<section class="card" id="agente"><h2>Agente de divulgação ${badge('IA', 'info')}</h2>
+  <p>Sugere textos para as redes e mensagens usando só os dados públicos do evento (nome, data, local, modalidades, lotes e kits) e o link curto padrão${url ? html` <code>${url}</code>` : ''}, que conta cliques e inscrições em "Seus links".</p>
+  <p class="muted">Os textos são gerados por inteligência artificial e ficam salvos aqui como rascunho. Nada é publicado nem enviado automaticamente: revise, edite e copie (ou abra no aplicativo e envie você mesmo).</p>
+  ${!blocked ? html`<form method="post" action="/organizador/eventos/${e.id}/divulgacao/agente" class="ai-agent-form" data-busy="${BUSY}">${csrf(req)}
+    <fieldset class="chip-checks"><legend>Canais</legend>${Object.entries(promoAgent.CHANNELS).map(([k, l]) => html`<label class="check"><input type="checkbox" name="canais" value="${k}" checked> ${l}</label>`)}</fieldset>
+    <div class="row">${field('tom', 'Tom', { options: Object.entries(promoAgent.TONES).map(([k, t]) => [k, t.label]), value: 'animado', id: 'ag-tom' })}
+    ${field('destaque', 'Destaque (opcional)', { type: 'textarea', rows: 2, id: 'ag-destaque', attrs: 'maxlength="300"', hint: 'Ex.: "últimos dias do 1º lote". Escreva só informações verdadeiras: a IA usa o que você informar.' })}</div>
+    <button class="btn">Gerar sugestões</button>${busyHint()}</form>` : html`<p class="muted">Geração indisponível no momento: ${blocked} Os rascunhos abaixo continuam disponíveis.</p>`}
+  ${e.status === 'draft' ? html`<p class="hint">O evento ainda é rascunho: o link só funciona depois da publicação.</p>` : ''}
+  ${drafts.length ? html`<h3 class="ai-drafts-title">Rascunhos (${String(drafts.length)})</h3><div class="ai-drafts">${drafts.map((d) => draftItem(req, e, d))}</div>` : ''}</section>`;
+}
+r.post('/eventos/:id/divulgacao/agente', async (req, res) => {
+  const e = await ev(req, 'communication');
+  const blocked = promoBlock(req.org);
+  if (blocked) throw new UserError(blocked);
+  const channels = [].concat(req.body.canais || []).flatMap((s) => String(s).split(','));
+  try {
+    const out = await promoAgent.generate(e, { channels, tone: req.body.tom, highlight: req.body.destaque, userId: req.user.id, orgId: req.org.id });
+    await audit(req, 'promo.ai_generated', { orgId: req.org.id, entity: 'event', entityId: e.id, detail: { drafts: out.drafts.map((d) => d.id), channels: out.drafts.map((d) => d.kind), tone: req.body.tom, provider: out.provider, model: out.model } });
+    res.flash('success', `${out.drafts.length} rascunho(s) gerado(s) por IA. Revise e ajuste antes de publicar ou enviar.`);
+  } catch (err) {
+    if (!(err instanceof ai.AIError) && !err.userMessage) throw err;
+    res.flash('error', err instanceof ai.AIError ? `Não foi possível gerar os textos. ${ai.userMessage(err)}` : err.userMessage);
+  }
+  res.redirect(303, `/organizador/eventos/${e.id}/divulgacao#agente`);
+});
+async function draftOf(req, e) {
+  const d = await db.one('SELECT * FROM ai_drafts WHERE id=? AND event_id=? AND org_id=?', Number(req.params.did), e.id, req.org.id);
+  if (!d) throw new UserError('Rascunho não encontrado.', 404);
+  return d;
+}
+r.post('/eventos/:id/divulgacao/rascunhos/:did', async (req, res) => {
+  const e = await ev(req, 'communication'); const d = await draftOf(req, e);
+  const text = String(req.body.text ?? '').replace(/\r\n/g, '\n').trim().slice(0, 6000);
+  if (!text) throw new UserError('O texto não pode ficar vazio. Para descartar, use "Excluir rascunho".');
+  const subject = d.kind === 'email' ? String(req.body.subject ?? '').replace(/\s+/g, ' ').trim().slice(0, 150) || null : null;
+  await db.run('UPDATE ai_drafts SET text=?, subject=?, edited_at=? WHERE id=?', text, subject, nowIso(), d.id);
+  await audit(req, 'promo.ai_draft_edited', { orgId: req.org.id, entity: 'event', entityId: e.id, detail: { draft: d.id } });
+  res.flash('success', 'Rascunho salvo.');
+  res.redirect(303, `/organizador/eventos/${e.id}/divulgacao#rascunho-${d.id}`);
+});
+r.post('/eventos/:id/divulgacao/rascunhos/:did/excluir', async (req, res) => {
+  const e = await ev(req, 'communication'); const d = await draftOf(req, e);
+  await db.run('DELETE FROM ai_drafts WHERE id=?', d.id);
+  await audit(req, 'promo.ai_draft_deleted', { orgId: req.org.id, entity: 'event', entityId: e.id, detail: { draft: d.id } });
+  res.flash('success', 'Rascunho excluído.');
+  res.redirect(303, `/organizador/eventos/${e.id}/divulgacao#agente`);
+});
+
+// ---------- Atendente virtual (IA) da página do evento: liga/desliga, mensagens e histórico de perguntas ----------
+const CHAT_OUTCOME = { answered: ['Respondida', 'ok'], unknown: ['Sem resposta nos dados', 'warn'], limit: ['Limite do mês', 'danger'], error: ['Falha', 'danger'] };
+r.get('/eventos/:id/atendente', async (req, res) => {
+  const e = await ev(req, 'registrations');
+  const fnOn = ai.featureEnabled('support'); const ready = ai.featureReady('support');
+  const logs = await db.all('SELECT * FROM ai_chat_log WHERE event_id=? ORDER BY id DESC LIMIT 200', e.id);
+  const st = await db.one("SELECT COUNT(*) n, COUNT(*) FILTER (WHERE outcome='unknown') unknown, COUNT(*) FILTER (WHERE outcome IN ('limit','error')) failed FROM ai_chat_log WHERE event_id=?", e.id);
+  const tickets = await db.all("SELECT t.*, u.email user_email FROM support_tickets t LEFT JOIN users u ON u.id=t.user_id WHERE t.kind='event' AND t.event_id=? AND t.org_id=? ORDER BY t.status='open' DESC, t.id DESC LIMIT 100", e.id, req.org.id);
+  const orgBlock = aiOrgBlock(req.org);
+  const fnBadge = ready ? badge('Disponível na plataforma', 'ok') : fnOn ? badge('Ativado pela administração, mas sem provedor de IA pronto', 'warn') : badge('Desativado pela administração da plataforma', 'muted');
+  const evBadge = e.ai_chat_enabled ? (ready ? badge('Ligado: aparece na página do evento', 'ok') : badge('Ligado, mas indisponível na plataforma', 'warn')) : badge('Desligado', 'muted');
+  const canEdit = can(req.member, 'events', e.id);
+  res.page({ title: 'Atendente virtual', wide: true, body: html`${await tabs(req, e, '/atendente')}
+  <section class="card"><h2>Atendente virtual ${badge('IA', 'info')}</h2>
+    <p>Responde dúvidas na página pública do evento usando <strong>apenas</strong> as informações publicadas: descrição, data, local, modalidades, lotes e preços, kits, retirada, percurso, regulamento, políticas, perguntas frequentes e contatos de atendimento. Quando não encontra a resposta, diz que não sabe e oferece "Falar com o organizador": a mensagem chega aqui embaixo.</p>
+    <p>Plataforma: ${fnBadge} · Este evento: ${evBadge}</p>
+    <form method="post" action="/organizador/eventos/${e.id}/atendente/status" class="inline">${csrf(req)}${e.ai_chat_enabled
+      ? html`<input type="hidden" name="ligar" value="0"><button class="btn btn-ghost">Desligar o atendente virtual</button>`
+      : html`<input type="hidden" name="ligar" value="1"><button class="btn" ${fnOn && !orgBlock ? '' : 'disabled'}>Ligar o atendente virtual</button>`}</form>
+    ${orgBlock ? html`<p class="hint">${orgBlock}</p>` : ''}
+    ${e.ai_chat_enabled && ready ? html` <a class="btn btn-ghost" href="/e/${e.slug}#atendente" target="_blank">Ver na página do evento</a>` : ''}
+    <ul class="ai-facts">
+      <li>A página mostra o aviso fixo: "${attendant.NOTICE}"</li>
+      <li>O atendente não faz inscrições, não cancela, não reembolsa e não abre exceções.</li>
+      <li>As respostas são geradas por inteligência artificial a partir das informações publicadas: mantenha a página e o regulamento completos e atualizados.</li>
+      <li>Perguntas e respostas ficam guardadas por ${String(attendant.RETENTION_DAYS)} dias, sem nada que identifique quem perguntou (CPF, e-mail e telefone digitados são removidos).</li>
+    </ul></section>
+  <section class="card" id="chamados"><h2>Mensagens para o organizador</h2>
+    <p class="muted">Pedidos de "Falar com o organizador" feitos pela página do evento. A resposta é enviada por e-mail para o contato informado, que autorizou o envio.</p>
+    ${table(['Data', 'Contato', 'Mensagem', 'Situação', 'Resposta'], tickets.map((t) => [fmtDateTime(t.created_at, e.timezone), t.user_email || t.contact_email || '—', t.body,
+      t.status === 'open' ? badge('Aberta', 'warn') : badge('Respondida', 'ok'),
+      t.status === 'open' ? html`<form method="post" action="/organizador/eventos/${e.id}/atendente/chamados/${t.id}" class="stack">${csrf(req)}${field('resposta', 'Resposta', { type: 'textarea', rows: 3, required: true, id: `tk-${t.id}`, attrs: 'maxlength="4000"' })}<button class="btn btn-sm">Responder por e-mail</button></form>` : t.response || '—']), { emptyMsg: 'Nenhuma mensagem recebida.' })}</section>
+  <section class="card" id="historico"><h2>Perguntas recebidas</h2>
+    <p>${String(st.n)} pergunta(s) nos últimos ${String(attendant.RETENTION_DAYS)} dias · ${String(st.unknown)} sem resposta nas informações publicadas${st.failed ? ` · ${st.failed} não respondida(s) por limite ou falha` : ''}.</p>
+    ${tip(html`Perguntas sem resposta mostram o que falta na página do evento. Complete a descrição, o percurso, a retirada de kits ou as perguntas frequentes${canEdit ? html` (<a href="/organizador/eventos/${e.id}/editar?etapa=7">etapa 7 do evento</a>)` : ''}.`)}
+    <p class="muted">Respostas marcadas com "IA" foram escritas pela inteligência artificial; as demais são avisos fixos da plataforma (limite do mês, falha técnica ou "não sei responder").</p>
+    ${table(['Data', 'Pergunta', 'Resposta', 'Resultado'], logs.map((x) => [fmtDateTime(x.created_at, e.timezone), x.question,
+      html`${attendant.fromAi(x.outcome, x.answer) ? html`${badge('IA', 'info')} ` : ''}${x.answer || '—'}`, badge(...(CHAT_OUTCOME[x.outcome] || [x.outcome, 'muted']))]), { emptyMsg: 'Nenhuma pergunta recebida ainda.' })}</section>` });
+});
+r.post('/eventos/:id/atendente/status', async (req, res) => {
+  const e = await ev(req, 'registrations');
+  const on = req.body.ligar === '1';
+  if (on && !ai.featureEnabled('support')) throw new UserError('O atendente virtual está desativado pela administração da plataforma.');
+  if (on && aiOrgBlock(req.org)) throw new UserError(aiOrgBlock(req.org));
+  await db.run('UPDATE events SET ai_chat_enabled=?, updated_at=? WHERE id=? AND org_id=?', on ? 1 : 0, nowIso(), e.id, req.org.id);
+  await audit(req, on ? 'event.ai_chat_enabled' : 'event.ai_chat_disabled', { orgId: req.org.id, entity: 'event', entityId: e.id });
+  res.flash('success', on ? (ai.featureReady('support') ? 'Atendente virtual ligado: já aparece na página do evento.' : 'Atendente virtual ligado. Ele aparece na página quando a administração deixar um provedor de IA pronto.') : 'Atendente virtual desligado.');
+  res.redirect(303, `/organizador/eventos/${e.id}/atendente`);
+});
+r.post('/eventos/:id/atendente/chamados/:tid', async (req, res) => {
+  const e = await ev(req, 'registrations');
+  const t = await db.one("SELECT t.*, u.email user_email FROM support_tickets t LEFT JOIN users u ON u.id=t.user_id WHERE t.id=? AND t.kind='event' AND t.event_id=? AND t.org_id=? AND t.status='open'", Number(req.params.tid), e.id, req.org.id);
+  if (!t) throw new UserError('Mensagem não encontrada ou já respondida.', 404);
+  const answer = String(req.body.resposta || '').replace(/\r\n/g, '\n').trim().slice(0, 4000);
+  if (!answer) throw new UserError('Escreva a resposta.');
+  const to = t.user_email || t.contact_email;
+  await db.run("UPDATE support_tickets SET status='answered', response=?, answered_by=?, answered_at=? WHERE id=?", answer, req.user.id, nowIso(), t.id);
+  if (to) await sendMail(to, `Resposta da organização — ${e.name}`, `${answer}\n\n---\nSua mensagem:\n${t.body}\n\nEvento: ${config.baseUrl}/e/${e.slug}`);
+  await audit(req, 'event_ticket.answered', { orgId: req.org.id, entity: 'ticket', entityId: t.id, detail: { event: e.id } });
+  res.flash('success', 'Resposta enviada por e-mail.');
+  res.redirect(303, `/organizador/eventos/${e.id}/atendente#chamados`);
+});
+
 r.get('/eventos/:id/comunicacao', async (req, res) => {
   const e = await ev(req, 'communication'); const mods = await db.all('SELECT id,name FROM modalities WHERE event_id=?', e.id);
   const sent = await db.all("SELECT * FROM audit_log WHERE org_id=? AND action='communication.sent' AND entity_id=? ORDER BY id DESC LIMIT 20", req.org.id, String(e.id));
   res.page({ title: 'Comunicação', wide: true, body: html`${await tabs(req, e, '/comunicacao')}<section class="card"><h2>Aviso aos inscritos confirmados</h2>
-  ${tip('Use para informações operacionais do evento (alterações, retirada de kit, resultados). Respeita as preferências de notificação dos atletas. Campanhas promocionais exigem consentimento e ficam para etapa posterior.')}
+  ${tip('Use para informações operacionais do evento (alterações, retirada de kit, resultados). Respeita as preferências de notificação dos atletas. Para divulgação (promoção do evento), use a aba Campanhas: só recebe quem autorizou.')}
   <form method="post" action="/organizador/eventos/${e.id}/comunicacao">${csrf(req)}${field('modality_id', 'Destinatários', { options: [['', 'Todos os confirmados'], ...mods.map((m) => [m.id, `Somente ${m.name}`])] })}${field('subject', 'Assunto', { required: true })}${field('body', 'Mensagem', { type: 'textarea', rows: 6, required: true })}${config.messaging.mode === 'twilio' ? field('also_phone', 'Também enviar por WhatsApp/SMS para quem autorizou esse tipo de aviso', { type: 'checkbox' }) : ''}<button class="btn">Enviar</button></form></section>
   <section class="card"><h2>Histórico</h2>${table(['Data', 'Assunto', 'Destinatários'], sent.map((s) => { const d = json(s.detail); return [fmtDateTime(s.created_at), d.subject, String(d.count)]; }))}</section>` });
 });
@@ -515,3 +669,9 @@ r.get('/eventos/:id/estoque.csv', async (req, res) => {
 });
 
 module.exports = r;
+module.exports.tabs = tabs; // usados pela aba Campanhas (routes/campaigns.js)
+module.exports.loadEvent = ev;
+module.exports.aiOrgBlock = aiOrgBlock;
+module.exports.promoBlock = promoBlock;
+module.exports.BUSY = BUSY;
+module.exports.busyHint = busyHint;

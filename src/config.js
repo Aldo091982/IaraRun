@@ -36,8 +36,27 @@ const config = {
     name: process.env.CNPJ_PROVIDER_NAME || 'Fornecedor configurado',
   },
   // Consulta de CEP: 'viacep' (ViaCEP com reserva na BrasilAPI) | '' (desativada). CEP_PROVIDER=off desativa.
-  // Análise de documentos com IA (Anthropic). Desativada por padrão; 'on' ativa.
-  docAi: { enabled: process.env.DOC_AI_ENABLED === 'on' ? 'on' : '', auto: process.env.DOC_AI_AUTO === 'on' ? 'on' : '', apiKey: process.env.ANTHROPIC_API_KEY || '' },
+  // Central de IA (src/lib/ai.js): provedores e funções. Chaves só aqui no servidor (ou criptografadas
+  // pela tela). Provedor: enabled 'on' (padrão) | '' (inativo). Função: enabled 'on' | '' (padrão: desativada),
+  // primary/fallback = anthropic | openai | gemini | compat, limit = chamadas por organização por mês (padrão finito em
+  // assistente de conteúdo, agente de divulgação e atendente virtual), globalLimit = chamadas no mês somando todas as
+  // organizações (vazio = sem teto total).
+  ai: {
+    anthropic: { enabled: process.env.ANTHROPIC_ENABLED === 'off' ? '' : 'on', apiKey: process.env.ANTHROPIC_API_KEY || '', model: process.env.ANTHROPIC_MODEL || 'claude-opus-5-5', serverFallback: process.env.ANTHROPIC_SERVER_FALLBACK === 'off' ? '' : 'on' },
+    openai: { enabled: process.env.OPENAI_ENABLED === 'off' ? '' : 'on', apiKey: process.env.OPENAI_API_KEY || '', model: process.env.OPENAI_MODEL || '' },
+    gemini: { enabled: process.env.GEMINI_ENABLED === 'off' ? '' : 'on', apiKey: process.env.GEMINI_API_KEY || '', model: process.env.GEMINI_MODEL || '' },
+    compat: {
+      enabled: process.env.AI_COMPAT_ENABLED === 'off' ? '' : 'on', name: process.env.AI_COMPAT_NAME || '', baseUrl: process.env.AI_COMPAT_BASE_URL || '',
+      apiKey: process.env.AI_COMPAT_API_KEY || '', model: process.env.AI_COMPAT_MODEL || '', vision: process.env.AI_COMPAT_VISION === 'on' ? 'on' : '', jsonMode: process.env.AI_COMPAT_JSON_MODE === 'off' ? '' : 'on',
+    },
+    fn: {
+      // Análise de documentos: DOC_AI_ENABLED/DOC_AI_AUTO mantidos da integração antiga
+      doc_analysis: { enabled: process.env.DOC_AI_ENABLED === 'on' ? 'on' : '', auto: process.env.DOC_AI_AUTO === 'on' ? 'on' : '', primary: process.env.AI_DOC_PRIMARY || 'anthropic', fallback: process.env.AI_DOC_FALLBACK || '', limit: Number(process.env.AI_DOC_MONTHLY_LIMIT) || '', globalLimit: Number(process.env.AI_DOC_GLOBAL_LIMIT) || '' },
+      content: { enabled: '', primary: 'anthropic', fallback: '', limit: Number(process.env.AI_CONTENT_MONTHLY_LIMIT) || 30, globalLimit: Number(process.env.AI_CONTENT_GLOBAL_LIMIT) || '' },
+      promo: { enabled: '', primary: 'anthropic', fallback: '', limit: Number(process.env.AI_PROMO_MONTHLY_LIMIT) || 100, globalLimit: Number(process.env.AI_PROMO_GLOBAL_LIMIT) || '' },
+      support: { enabled: '', primary: 'anthropic', fallback: '', limit: Number(process.env.AI_SUPPORT_MONTHLY_LIMIT) || 2000, globalLimit: Number(process.env.AI_SUPPORT_GLOBAL_LIMIT) || '' },
+    },
+  },
   cep: { provider: (process.env.CEP_PROVIDER || (env === 'test' ? '' : 'viacep')).replace(/^(manual|off|none)$/, '') },
   mp: {
     accessToken: process.env.MP_ACCESS_TOKEN || '',
@@ -111,8 +130,16 @@ if (config.isProd && !process.env.DATABASE_URL) throw new Error('DATABASE_URL é
 
 // Valores vindos do ambiente (.env). As integrações salvas pela administração têm prioridade
 // sobre eles; um campo deixado vazio na tela volta a usar o valor do ambiente.
-const INTEGRATION_SECTIONS = ['mp', 'paypal', 'picpay', 'google', 'cnpj', 'cep', 'docAi', 'mail', 'messaging', 'analytics', 'youtube', 'pixBank'];
+const INTEGRATION_SECTIONS = ['mp', 'paypal', 'picpay', 'google', 'cnpj', 'cep', 'ai', 'mail', 'messaging', 'analytics', 'youtube', 'pixBank'];
 config.envBaseline = JSON.parse(JSON.stringify(Object.fromEntries(INTEGRATION_SECTIONS.map((k) => [k, config[k]]).concat([['paymentMethods', config.paymentMethods]]))));
+
+// Compatibilidade com a antiga integração "Análise de documentos com IA": config.docAi lê e escreve
+// na nova estrutura (função doc_analysis da Central de IA e chave do provedor Anthropic).
+config.docAi = Object.defineProperties({}, {
+  enabled: { enumerable: true, get: () => config.ai.fn.doc_analysis.enabled, set: (v) => { config.ai.fn.doc_analysis.enabled = v; } },
+  auto: { enumerable: true, get: () => config.ai.fn.doc_analysis.auto, set: (v) => { config.ai.fn.doc_analysis.auto = v; } },
+  apiKey: { enumerable: true, get: () => config.ai.anthropic.apiKey, set: (v) => { config.ai.anthropic.apiKey = v; } },
+});
 
 /**
  * Calcula os modos efetivos a partir das credenciais atuais. Chamado na inicialização

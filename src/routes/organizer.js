@@ -218,7 +218,7 @@ r.get('/financeiro.csv', perm('finance'), async (req, res) => {
 
 // Suporte
 r.get('/suporte', async (req, res) => {
-  const t = await db.all('SELECT * FROM support_tickets WHERE org_id=? ORDER BY id DESC', req.org.id);
+  const t = await db.all("SELECT * FROM support_tickets WHERE org_id=? AND kind='platform' ORDER BY id DESC", req.org.id);
   res.page({ title: 'Suporte', wide: true, body: html`${orgHeader(req, '/organizador/suporte')}<section class="card"><h2>Solicitar suporte</h2><form method="post" action="/organizador/suporte">${csrf(req)}${field('subject', 'Assunto', { required: true })}${field('body', 'Descreva o que precisa', { type: 'textarea', required: true })}<button class="btn">Enviar</button></form></section>
   <section class="card"><h2>Minhas solicitações</h2>${table(['Assunto', 'Situação', 'Resposta', 'Data'], t.map((x) => [x.subject, x.status === 'open' ? badge('Aberta', 'warn') : badge('Respondida', 'ok'), x.response || '—', fmtDateTime(x.created_at)]), { emptyMsg: 'Nenhuma solicitação.' })}</section>` });
 });

@@ -7,10 +7,11 @@ const { html, raw, brl, fmtDate, fmtDateTime, fmtDuration, fmtPace, parseDuratio
 const { isCpf, digits, fmtCpf, isEmail } = require('../lib/docs');
 const { counts, currentLot } = require('../lib/events');
 const { currentPublished, totals, placings, RESULT_STATUS } = require('../lib/results');
-const { audit, recordConsent, sendMail } = require('../lib/core');
+const { audit, recordConsent, sendMail, sha256 } = require('../lib/core');
+const delivery = require('../lib/delivery');
 const { requireUser, upload, checkFile, store, csrfAfterMultipart } = require('../lib/guards');
 const { ORDER_STATUS } = require('./checkout');
-const { csrf, field, badge, table, tip, empty, avatar } = require('../views/layout');
+const { csrf, field, badge, table, tip, empty, avatar, APP_NAME } = require('../views/layout');
 
 const r = express.Router();
 r.use(requireUser);
@@ -203,7 +204,7 @@ r.get('/favoritos', async (req, res) => {
   <section class="card"><p>Assine sua agenda pessoal (provas inscritas e favoritas) no seu aplicativo de calendário: <a href="/minha-agenda.ics">baixar minha-agenda.ics</a>. Lembretes e alertas de abertura de inscrições/mudança de lote seguem suas <a href="/minha-conta/preferencias">preferências</a>.</p>
   ${table(['Evento', 'Data', 'Cidade'], favs.map((e) => [html`<a href="/e/${e.slug}">${e.name}</a>`, fmtDate(e.start_utc, e.timezone), `${e.city}/${e.state}`]), { emptyMsg: 'Nenhum favorito. Use ☆ Favoritar na página do evento.' })}</section>` });
 });
-r.get('/perfil', (req, res) => {
+r.get('/perfil', async (req, res) => {
   const u = req.user;
   res.page({ title: 'Perfil', body: html`<h1>Perfil</h1>${accountNav('/minha-conta/perfil')}
   <section class="card photo-card"><h2>Foto de perfil</h2><div class="photo-row">${avatar(u, 'lg')}
@@ -217,7 +218,65 @@ r.get('/perfil', (req, res) => {
   <div class="row">${field('cpf', 'CPF', { value: u.cpf ? fmtCpf(u.cpf) : '' })}${field('birth_date', 'Nascimento', { type: 'date', value: u.birth_date })}${field('gender', 'Sexo', { value: u.gender, options: [['', '—'], ['F', 'Feminino'], ['M', 'Masculino']] })}</div>
   <div class="row">${field('phone', 'Telefone', { value: u.phone })}${field('city', 'Cidade', { value: u.city })}${field('state', 'UF', { value: u.state })}${field('shirt_size', 'Tamanho de camiseta preferido', { value: u.shirt_size })}</div>
   <div class="row">${field('emergency_name', 'Contato de emergência', { value: u.emergency_name })}${field('emergency_phone', 'Telefone de emergência', { value: u.emergency_phone })}</div>
-  <button class="btn">Salvar</button></form></section>` });
+  <button class="btn">Salvar</button></form></section>
+  ${await phoneCard(req)}` });
+});
+
+// ---------- Confirmação do telefone por código (SMS ou WhatsApp) ----------
+// O telefone confirmado (E.164) vale enquanto for o telefone do perfil: trocar o número exige nova confirmação.
+// Usado, por exemplo, para o organizador receber o teste de uma campanha por WhatsApp/SMS.
+const OTP = { minutes: 10, maxAttempts: 5, perHour: 3, perDay: 6 };
+const otpHash = (userId, phone, codeTxt) => sha256(`phone_otp:${userId}:${phone}:${codeTxt}`);
+const pendingOtp = (userId) => db.one("SELECT * FROM tokens WHERE user_id=? AND type='phone_otp' AND used_at IS NULL AND expires_at>? ORDER BY expires_at DESC LIMIT 1", userId, nowIso());
+async function phoneCard(req) {
+  const u = req.user; const to = delivery.toE164(u.phone);
+  if (!u.phone) return '';
+  const verified = !!u.phone_verified && u.phone_verified === to;
+  const pend = verified ? null : await pendingOtp(u.id);
+  return html`<section class="card" id="telefone"><h2>Confirmação do telefone</h2>
+  ${verified ? html`<p>${badge('Telefone confirmado', 'ok')} ${u.phone} · confirmado em ${fmtDateTime(u.phone_verified_at)}. Se trocar o número, confirme de novo.</p>`
+    : !to ? html`<p class="hint">Telefone inválido: use DDD + número, por exemplo (11) 99999-0000.</p>`
+    : config.messaging.mode !== 'twilio' ? html`<p class="muted">A confirmação por código fica disponível quando a plataforma configurar o envio de SMS/WhatsApp.</p>`
+    : html`<p>Confirme que o telefone <strong>${u.phone}</strong> é seu: enviamos um código de 6 dígitos por ${config.messaging.smsFrom ? 'SMS' : 'WhatsApp'}, válido por ${String(OTP.minutes)} minutos.</p>
+    <form method="post" action="/minha-conta/perfil/telefone/codigo" class="inline">${csrf(req)}<button class="btn btn-ghost">${pend ? 'Enviar outro código' : 'Enviar código'}</button></form>
+    ${pend ? html`<form method="post" action="/minha-conta/perfil/telefone/confirmar" class="stack">${csrf(req)}${field('codigo', 'Código recebido', { required: true, id: 'tel-codigo', attrs: 'inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}"' })}<button class="btn">Confirmar telefone</button></form>` : ''}`}
+  </section>`;
+}
+r.post('/perfil/telefone/codigo', async (req, res) => {
+  const u = req.user; const to = delivery.toE164(u.phone);
+  if (!to) throw new UserError('Cadastre um telefone válido no perfil antes de pedir o código.');
+  if (u.phone_verified && u.phone_verified === to) { res.flash('success', 'Este telefone já está confirmado.'); return res.redirect(303, '/minha-conta/perfil#telefone'); }
+  const n = await db.one("SELECT COUNT(*) FILTER (WHERE created_at>=?) h, COUNT(*) d FROM message_log WHERE user_id=? AND category='verification' AND created_at>=?",
+    new Date(Date.now() - 3600e3).toISOString(), u.id, new Date(Date.now() - 864e5).toISOString());
+  if (Number(n.h) >= OTP.perHour || Number(n.d) >= OTP.perDay) throw new UserError('Muitos códigos pedidos em pouco tempo. Tente de novo mais tarde.', 429);
+  const codeTxt = String(require('node:crypto').randomInt(0, 1e6)).padStart(6, '0');
+  await db.run("UPDATE tokens SET used_at=? WHERE user_id=? AND type='phone_otp' AND used_at IS NULL", nowIso(), u.id);
+  await db.run("INSERT INTO tokens(token_hash,user_id,type,expires_at) VALUES(?,?,'phone_otp',?) ON CONFLICT (token_hash) DO UPDATE SET used_at=NULL, attempts=0, expires_at=EXCLUDED.expires_at",
+    otpHash(u.id, to, codeTxt), u.id, new Date(Date.now() + OTP.minutes * 60000).toISOString());
+  try {
+    const out = await delivery.sendDirect(to, `${APP_NAME}: seu código para confirmar este telefone é ${codeTxt}. Vale por ${OTP.minutes} minutos. Não compartilhe com ninguém.`, { userId: u.id });
+    await audit(req, 'user.phone_code_sent', { entity: 'user', entityId: u.id, detail: { channel: out.channel } });
+    res.flash('success', `Código enviado por ${out.channel === 'sms' ? 'SMS' : 'WhatsApp'}. Digite-o abaixo.`);
+  } catch (e) {
+    await db.run("UPDATE tokens SET used_at=? WHERE user_id=? AND type='phone_otp' AND used_at IS NULL", nowIso(), u.id);
+    res.flash('error', e.message);
+  }
+  res.redirect(303, '/minha-conta/perfil#telefone');
+});
+r.post('/perfil/telefone/confirmar', async (req, res) => {
+  const u = req.user; const to = delivery.toE164(u.phone);
+  const t = await pendingOtp(u.id);
+  if (!to || !t) throw new UserError('Código vencido ou inexistente. Peça um novo código.');
+  const got = Buffer.from(otpHash(u.id, to, digits(req.body.codigo).slice(0, 6))); const exp = Buffer.from(t.token_hash);
+  if (got.length !== exp.length || !require('node:crypto').timingSafeEqual(got, exp)) {
+    const a = await db.one('UPDATE tokens SET attempts=attempts+1, used_at=CASE WHEN attempts+1 >= ? THEN ? ELSE used_at END WHERE token_hash=? RETURNING attempts', OTP.maxAttempts, nowIso(), t.token_hash);
+    throw new UserError(Number(a?.attempts) >= OTP.maxAttempts ? 'Código incorreto. Por segurança, peça um novo código.' : 'Código incorreto. Confira e tente de novo.');
+  }
+  await db.run('UPDATE tokens SET used_at=? WHERE token_hash=?', nowIso(), t.token_hash);
+  await db.run('UPDATE users SET phone_verified=?, phone_verified_at=? WHERE id=?', to, nowIso(), u.id);
+  await audit(req, 'user.phone_verified', { entity: 'user', entityId: u.id });
+  res.flash('success', 'Telefone confirmado.');
+  res.redirect(303, '/minha-conta/perfil#telefone');
 });
 const removePublicFile = (key) => { if (!key) return; try { require('node:fs').unlinkSync(require('node:path').join(config.publicUploadDir, require('node:path').basename(key))); } catch { /* já removido */ } };
 r.post('/perfil/foto', upload(3).single('foto'), csrfAfterMultipart, async (req, res) => {
@@ -251,7 +310,8 @@ r.get('/preferencias', (req, res) => {
   <fieldset><legend>Notificações por e-mail</legend><p class="muted">Confirmações de inscrição e segurança da conta são sempre enviadas.</p>${Object.entries(NOTIFY).map(([k, l]) => field(`n_${k}`, l, { type: 'checkbox', value: p[k] !== false }))}</fieldset>
   <fieldset><legend>WhatsApp e SMS</legend><p class="muted">Avisos sobre suas inscrições (confirmação, kit e mudanças no evento) no telefone ${req.user.phone ? html`<strong>${req.user.phone}</strong>` : html`<a href="/minha-conta/perfil">cadastre seu telefone no perfil</a>`}. Só enviamos se você autorizar.</p>
     ${field('c_whatsapp', 'Receber avisos por WhatsApp', { type: 'checkbox', value: p.whatsapp === true })}${field('c_sms', 'Receber avisos por SMS', { type: 'checkbox', value: p.sms === true })}</fieldset>
-  <fieldset><legend>Marketing</legend>${field('marketing', 'Receber divulgação de eventos e novidades', { type: 'checkbox', value: req.user.marketing_opt_in })}</fieldset>
+  <fieldset><legend>Divulgação de eventos (marketing)</legend>${field('marketing', 'Receber divulgação de eventos e novidades por e-mail', { type: 'checkbox', value: req.user.marketing_opt_in, hint: 'Novidades da plataforma e divulgação dos organizadores dos eventos de que você participou ou que favoritou. Toda mensagem traz um link para deixar de receber com um clique. Seus contatos não são entregues aos organizadores.' })}
+    ${field('m_whatsapp', 'Também receber divulgação de eventos por WhatsApp', { type: 'checkbox', value: p.marketing_whatsapp === true })}${field('m_sms', 'Também receber divulgação de eventos por SMS', { type: 'checkbox', value: p.marketing_sms === true, hint: 'Divulgação por WhatsApp ou SMS só chega se você marcar aqui (e a divulgação por e-mail acima). É separado dos avisos sobre as suas inscrições.' })}</fieldset>
   <fieldset><legend>Privacidade</legend>${field('public_results', 'Exibir meu nome nos resultados públicos (se desmarcado, aparece "perfil privado")', { type: 'checkbox', value: req.user.public_results })}</fieldset>
   <button class="btn">Salvar preferências</button></form>
 </section>` });
@@ -260,7 +320,9 @@ r.post('/preferencias', async (req, res) => {
   const prefs = Object.fromEntries(Object.keys(NOTIFY).map((k) => [k, !!req.body[`n_${k}`]]));
   const old = json(req.user.notify_prefs, {});
   prefs.whatsapp = !!req.body.c_whatsapp; prefs.sms = !!req.body.c_sms;
+  prefs.marketing_whatsapp = !!req.body.m_whatsapp; prefs.marketing_sms = !!req.body.m_sms; // divulgação: consentimento próprio, por canal
   for (const ch of ['whatsapp', 'sms']) if (prefs[ch] !== (old[ch] === true)) await recordConsent(req, req.user.id, prefs[ch] ? `channel_${ch}` : `channel_${ch}_revoked`, 'preferences');
+  for (const ch of ['whatsapp', 'sms']) if (prefs[`marketing_${ch}`] !== (old[`marketing_${ch}`] === true)) await recordConsent(req, req.user.id, prefs[`marketing_${ch}`] ? `marketing_${ch}` : `marketing_${ch}_revoked`, 'preferences');
   const mk = req.body.marketing ? 1 : 0;
   await db.run('UPDATE users SET notify_prefs=?, marketing_opt_in=?, public_results=? WHERE id=?', JSON.stringify(prefs), mk, req.body.public_results ? 1 : 0, req.user.id);
   if (mk !== req.user.marketing_opt_in) await recordConsent(req, req.user.id, mk ? 'marketing' : 'marketing_revoked', 'preferences');

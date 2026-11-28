@@ -788,6 +788,138 @@ const migrations = [
   `CREATE INDEX pix_refunds_open ON pix_refunds(status, id) WHERE status='processing'`,
   `CREATE INDEX pix_refunds_payment ON pix_refunds(payment_id)`,
 ],
+// 012 Central de IA: uso de cada chamada a provedor de IA (sem conteúdo), base do limite mensal por organização
+[
+  `CREATE TABLE ai_usage (
+  id BIGSERIAL PRIMARY KEY,
+  feature TEXT NOT NULL,
+  provider TEXT NOT NULL,
+  model TEXT,
+  org_id BIGINT,
+  attempt BIGINT NOT NULL DEFAULT 1,
+  ok BIGINT,
+  outcome TEXT NOT NULL DEFAULT 'pending',
+  input_tokens BIGINT,
+  output_tokens BIGINT,
+  ms BIGINT,
+  created_at TEXT NOT NULL DEFAULT (${NOW})
+)`, // attempt: 1 = provedor principal (ou o primeiro disponível), 2 = reserva · ok: 1 sucesso, 0 falha, NULL em andamento
+  `CREATE INDEX ai_usage_org_month ON ai_usage(org_id, feature, created_at) WHERE org_id IS NOT NULL`,
+  `CREATE INDEX ai_usage_created ON ai_usage(created_at)`,
+],
+// 013 agentes de IA: perguntas frequentes do evento, rascunhos do agente de divulgação, atendente virtual
+// por evento (desligado por padrão) com histórico de perguntas sem dados pessoais (retenção de 90 dias) e
+// chamados de atletas/visitantes para o organizador do evento (com e-mail informado por quem não tem conta)
+[
+  `ALTER TABLE events ADD COLUMN faq TEXT`, // JSON [{ q, a }] aprovado pelo organizador
+  `ALTER TABLE events ADD COLUMN ai_chat_enabled BIGINT NOT NULL DEFAULT 0`,
+  `CREATE TABLE ai_drafts (
+  id BIGSERIAL PRIMARY KEY,
+  org_id BIGINT NOT NULL,
+  event_id BIGINT NOT NULL,
+  kind TEXT NOT NULL,
+  tone TEXT,
+  subject TEXT,
+  text TEXT NOT NULL,
+  provider TEXT,
+  model TEXT,
+  edited_at TEXT,
+  created_by BIGINT,
+  created_at TEXT NOT NULL DEFAULT (${NOW})
+)`, // kind: instagram | whatsapp | email | x · sempre texto gerado por IA, revisado antes de usar
+  `CREATE INDEX ai_drafts_event ON ai_drafts(event_id, id)`,
+  `CREATE TABLE ai_chat_log (
+  id BIGSERIAL PRIMARY KEY,
+  event_id BIGINT NOT NULL,
+  question TEXT NOT NULL,
+  answer TEXT,
+  provider TEXT,
+  outcome TEXT NOT NULL DEFAULT 'answered',
+  created_at TEXT NOT NULL DEFAULT (${NOW})
+)`, // sem dados de quem perguntou · outcome: answered | unknown | limit | error
+  `CREATE INDEX ai_chat_log_event ON ai_chat_log(event_id, id)`,
+  `CREATE INDEX ai_chat_log_created ON ai_chat_log(created_at)`,
+  `ALTER TABLE support_tickets ALTER COLUMN user_id DROP NOT NULL`,
+  `ALTER TABLE support_tickets ADD COLUMN kind TEXT NOT NULL DEFAULT 'platform'`, // platform: organizador → plataforma · event: atleta/visitante → organizador do evento
+  `ALTER TABLE support_tickets ADD COLUMN event_id BIGINT`,
+  `ALTER TABLE support_tickets ADD COLUMN contact_email TEXT`,
+  `ALTER TABLE support_tickets ADD COLUMN answered_by BIGINT`,
+  `ALTER TABLE support_tickets ADD COLUMN answered_at TEXT`,
+  `CREATE INDEX support_tickets_event ON support_tickets(event_id, id) WHERE event_id IS NOT NULL`,
+],
+// 014 campanhas do organizador (e-mail, WhatsApp, SMS) por evento: público por segmentos só com quem autorizou
+// divulgação (e o canal), moderação da plataforma, agendamento, limite diário por organização, link curto
+// próprio (cliques e inscrições), descadastro de um clique e cabeçalhos do e-mail (List-Unsubscribe)
+[
+  `CREATE TABLE campaigns (
+  id BIGSERIAL PRIMARY KEY,
+  org_id BIGINT NOT NULL,
+  event_id BIGINT NOT NULL,
+  name TEXT NOT NULL,
+  channel TEXT NOT NULL,
+  subject TEXT,
+  body TEXT NOT NULL DEFAULT '',
+  audience TEXT NOT NULL DEFAULT '{}',
+  status TEXT NOT NULL DEFAULT 'draft',
+  ai_generated BIGINT NOT NULL DEFAULT 0,
+  scheduled_at TEXT,
+  submitted_by BIGINT,
+  submitted_at TEXT,
+  approved_by BIGINT,
+  approved_at TEXT,
+  reject_reason TEXT,
+  decided_by BIGINT,
+  decided_at TEXT,
+  share_link_id BIGINT,
+  estimate BIGINT,
+  live BIGINT,
+  note TEXT,
+  started_at TEXT,
+  finished_at TEXT,
+  cancelled_by BIGINT,
+  cancelled_at TEXT,
+  created_by BIGINT,
+  created_at TEXT NOT NULL DEFAULT (${NOW}),
+  updated_at TEXT
+)`, // channel: email | whatsapp | sms · status: draft | pending_approval | approved | scheduled | sending | sent | rejected | cancelled · live: 1 envio real, 0 só registrado (fora de produção)
+  `CREATE INDEX campaigns_event ON campaigns(event_id, id)`,
+  `CREATE INDEX campaigns_org ON campaigns(org_id, id)`,
+  `CREATE INDEX campaigns_status ON campaigns(status, scheduled_at)`,
+  `CREATE TABLE campaign_recipients (
+  id BIGSERIAL PRIMARY KEY,
+  campaign_id BIGINT NOT NULL,
+  user_id BIGINT NOT NULL,
+  channel TEXT NOT NULL,
+  destination TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',
+  error TEXT,
+  outbox_id BIGINT,
+  message_id BIGINT,
+  queued_at TEXT,
+  sent_at TEXT,
+  unsubscribed_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (${NOW}),
+  UNIQUE(campaign_id, user_id, channel)
+)`, // destination mascarado · status: pending | queued | local | sent | failed | cancelled
+  `CREATE INDEX campaign_recipients_status ON campaign_recipients(campaign_id, status)`,
+  `CREATE INDEX campaign_recipients_user ON campaign_recipients(user_id, status)`,
+  `CREATE INDEX campaign_recipients_queued ON campaign_recipients(queued_at) WHERE queued_at IS NOT NULL`,
+  `ALTER TABLE outbox ADD COLUMN headers TEXT`, // JSON de cabeçalhos extras (List-Unsubscribe, Reply-To)
+  `ALTER TABLE outbox ADD COLUMN campaign_id BIGINT`,
+  `ALTER TABLE message_log ADD COLUMN campaign_id BIGINT`,
+  `CREATE INDEX outbox_campaign ON outbox(campaign_id) WHERE campaign_id IS NOT NULL`,
+  `CREATE INDEX message_log_campaign ON message_log(campaign_id) WHERE campaign_id IS NOT NULL`,
+],
+// 015 revisão de segurança de campanhas e IA: telefone confirmado por código (o teste de campanha por
+// WhatsApp/SMS só vai para número confirmado), tentativas por código, nome e data do evento congelados na
+// campanha enviada para análise (o que foi aprovado é o que sai) e chamadas atendidas pela reserva no uso de IA
+[
+  `ALTER TABLE users ADD COLUMN phone_verified TEXT`, // telefone (E.164) confirmado por código; vale enquanto for o telefone do perfil
+  `ALTER TABLE users ADD COLUMN phone_verified_at TEXT`,
+  `ALTER TABLE tokens ADD COLUMN attempts BIGINT NOT NULL DEFAULT 0`, // códigos curtos (confirmação de telefone): tentativas erradas
+  `ALTER TABLE campaigns ADD COLUMN vars_snapshot TEXT`, // JSON { evento, data } congelado ao enviar para análise ou confirmar o envio
+  `ALTER TABLE ai_usage ADD COLUMN used_fallback BIGINT NOT NULL DEFAULT 0`, // 1 = atendida por um provedor que não é o principal da função
+],
 ];
 
 let pool = null;
