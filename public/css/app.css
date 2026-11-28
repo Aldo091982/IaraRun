@@ -731,3 +731,7 @@ body::after { right:0; background:
 .mascote-pause { position:absolute; z-index:2; right:max(16px,calc(50vw - 610px)); bottom:84px; width:44px; height:44px; border-radius:50%; border:1px solid rgba(255,255,255,.35); background:rgba(20,8,26,.55); color:#fff; font-size:.85rem; cursor:pointer; display:grid; place-items:center; }
 .mascote-pause:hover, .mascote-pause:focus-visible { background:rgba(20,8,26,.85); border-color:var(--accent); }
 @media (max-width:760px) { .mascote-pause { bottom:118px; right:10px; } }
+
+/* Botão de pausa do mascote: invisível para o mouse, aparece só ao navegar pelo teclado (acessibilidade) */
+.mascote-pause { opacity:0; pointer-events:none; }
+.mascote-pause:focus-visible { opacity:1; pointer-events:auto; }
