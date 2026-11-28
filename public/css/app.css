@@ -808,3 +808,6 @@ body::after { right:0; background:
 @keyframes ios-arrow { 50% { transform:translateY(8px); } }
 @media (prefers-reduced-motion: reduce) { .ios-arrow { animation:none; } }
 .is-app .install-link { display:none; }
+
+/* Faixa "Instale o app" no topo enquanto o aviso de cookies ocupa a parte de baixo */
+.install-banner.at-top { top:calc(68px + env(safe-area-inset-top, 0px)); bottom:auto; }

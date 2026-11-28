@@ -142,7 +142,8 @@
     $$('[data-install-done]').forEach((el) => { el.hidden = !standalone; });
     $$('[data-os]').forEach((c) => c.classList.toggle('is-mine', c.dataset.os === (isIOS ? 'ios' : isAndroid ? 'android' : 'desktop')));
     if (!banner) return;
-    banner.hidden = !(!standalone && (mobile || deferred) && !dismissedRecently() && !$('.cookie')); // não disputa espaço com o aviso de cookies
+    banner.hidden = !(!standalone && (mobile || deferred) && !dismissedRecently());
+    banner.classList.toggle('at-top', !!$('.cookie')); // com o aviso de cookies embaixo, a faixa fica no topo
     const cta = banner.querySelector('[data-install]'); if (cta) cta.textContent = deferred ? 'Instalar' : 'Como instalar';
     const hint = $('[data-install-hint]'); if (hint && isIOS && !isIOSSafari) hint.textContent = 'Abra no Safari para instalar na tela de início.';
   }
