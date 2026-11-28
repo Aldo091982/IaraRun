@@ -18,7 +18,7 @@ const { statusBadge } = require('../lib/statusLabels');
 
 const r = express.Router();
 r.use(requireAdmin);
-const nav = (active) => html`<h1>Administração</h1><nav class="subnav" aria-label="Administração">${[['/admin', 'Visão geral'], ['/admin/organizadores', 'Organizadores'], ['/admin/usuarios', 'Usuários'], ['/admin/eventos', 'Eventos'], ['/admin/suporte', 'Suporte'], ['/admin/banners', 'Banners'], ['/admin/parametros', 'Parâmetros'], ['/admin/recebimentos', 'Recebimentos e repasses'], ['/admin/integracoes', 'Integrações'], ['/admin/mensagens', 'Mensagens'], ['/admin/auditoria', 'Auditoria']].map(([h, l]) => html`<a href="${h}" ${active === h ? raw('aria-current="page"') : ''}>${l}</a>`)}</nav>`;
+const nav = (active) => html`<h1>Administração</h1><nav class="subnav" aria-label="Administração">${[['/admin', 'Visão geral'], ['/admin/organizadores', 'Organizadores'], ['/admin/usuarios', 'Usuários'], ['/admin/eventos', 'Eventos'], ['/admin/suporte', 'Suporte'], ['/admin/banners', 'Banners'], ['/admin/parametros', 'Parâmetros'], ['/admin/recebimentos', 'Recebimentos e repasses'], ['/admin/visitas', 'Visitas'], ['/admin/integracoes', 'Integrações'], ['/admin/mensagens', 'Mensagens'], ['/admin/auditoria', 'Auditoria']].map(([h, l]) => html`<a href="${h}" ${active === h ? raw('aria-current="page"') : ''}>${l}</a>`)}</nav>`;
 
 // Recebimentos e repasses (regras, ajustes por organização, repasses com comprovante)
 r.use(require('./adminReceiving')(nav));
@@ -566,4 +566,5 @@ r.get('/auditoria', async (req, res) => {
   res.page({ title: 'Auditoria', wide: true, body: html`${nav('/admin/auditoria')}<form class="inline-filters filters">${field('acao', 'Ação contém', { value: q.acao })}${field('org', 'ID da organização', { value: q.org })}<button class="btn">Filtrar</button></form>
   ${table(['Data', 'Usuário', 'Org.', 'Ação', 'Entidade', 'Detalhe', 'IP'], logs.map((l) => [fmtDateTime(l.created_at), l.email || '—', l.org_id ?? '—', l.action, l.entity ? `${l.entity} ${l.entity_id || ''}` : '—', (l.detail || '').slice(0, 160), l.ip || '—']))}` });
 });
+r.nav = nav; // usado por outras telas da administração (ex.: Visitas)
 module.exports = r;

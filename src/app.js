@@ -58,6 +58,7 @@ async function createApp() {
 
   app.use('/static', express.static(path.join(config.root, 'public'), { maxAge: config.isProd ? '7d' : 0 }));
   app.use('/media', express.static(config.publicUploadDir, { maxAge: '1d' })); // somente arquivos públicos (logos, capas)
+  app.use(require('./lib/analytics').middleware); // visitas: contagem anônima, sem cookies
 
   // Webhooks precisam do corpo bruto antes dos parsers
   app.use('/webhooks', require('./routes/webhooks'));
@@ -111,6 +112,7 @@ async function createApp() {
   app.use('/organizador', require('./routes/organizer'));
   app.use('/organizador', require('./routes/eventWizard'));
   app.use('/organizador', require('./routes/operations'));
+  app.use('/admin', require('./routes/adminAnalytics'));
   app.use('/admin', require('./routes/admin'));
   app.use('/api/consulta', require('./routes/lookup'));
   app.use('/api', require('./routes/api'));
