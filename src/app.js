@@ -16,6 +16,14 @@ async function createApp() {
   app.set('trust proxy', config.isProd ? 1 : false);
   app.disable('x-powered-by');
 
+  // Domínios antigos/alternativos (ALIAS_HOSTS=a.com,b.com) redirecionam para o endereço principal (BASE_URL).
+  // Webhooks e envios de formulário não são redirecionados para não perder notificações em andamento.
+  const aliases = new Set(String(process.env.ALIAS_HOSTS || '').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean));
+  if (aliases.size) app.use((req, res, next) => {
+    if (aliases.has(String(req.hostname || '').toLowerCase()) && ['GET', 'HEAD'].includes(req.method) && !req.path.startsWith('/webhooks')) return res.redirect(301, config.baseUrl + req.originalUrl);
+    next();
+  });
+
   app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
