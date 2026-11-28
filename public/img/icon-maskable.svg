@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Logo IaraRun: corredor paraense de chapéu de palha sobre o rio ao pôr do sol (ilustração própria) -->
+  <rect width="512" height="512" rx="0" fill="#2a0f33"/>
+  <circle cx="300" cy="250" r="150" fill="#f2b705"/>
+  <g stroke="#f2b705" stroke-width="16" stroke-linecap="round" opacity=".85"><path d="M96 230h70M80 280h60M100 330h50"/></g>
+  <g transform="translate(118 96) scale(1.32)">
+  
+  <defs>
+    <pattern id="mflor" width="26" height="26" patternUnits="userSpaceOnUse">
+      <rect width="26" height="26" fill="#2747a3"/>
+      <g fill="#f07aa0"><circle cx="7" cy="7" r="3.2"/><circle cx="11" cy="5" r="3"/><circle cx="11" cy="10" r="3"/><circle cx="4" cy="10" r="2.8"/></g>
+      <circle cx="8.5" cy="8" r="1.6" fill="#ffd34d"/>
+      <path d="M17 16c3-3 7-3 8 0-3 1-5 2-8 0z" fill="#3fa35c"/>
+      <g fill="#e2566f"><circle cx="20" cy="22" r="2.6"/><circle cx="23" cy="20" r="2.4"/><circle cx="17" cy="21" r="2.2"/></g>
+    </pattern>
+    <pattern id="mpalha" width="8" height="8" patternUnits="userSpaceOnUse">
+      <rect width="8" height="8" fill="#d9b26a"/><path d="M0 4h8M4 0v8" stroke="#b88d45" stroke-width="1.2"/>
+    </pattern>
+  </defs>
+  
+  
+  
+  <path d="M112 150 96 186 70 196" fill="none" stroke="#3b5f8f" stroke-width="20" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M58 192c4-8 16-10 22-4l2 10H56z" fill="#f4f4f4" stroke="#14101c" stroke-width="3"/>
+  
+  <path d="M110 96 88 118 100 136" fill="none" stroke="#2747a3" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M93 124 100 136" stroke="#b07a52" stroke-width="12" stroke-linecap="round"/>
+  
+  <path d="M124 152 156 172 150 214" fill="none" stroke="#4a6fa3" stroke-width="20" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M138 212c2-8 14-10 22-6l4 10h-26z" fill="#f4f4f4" stroke="#14101c" stroke-width="3"/>
+  <path d="M122 72v14" stroke="#b07a52" stroke-width="12" stroke-linecap="round"/>
+  
+  <path d="M104 86c10-8 30-8 40 2l-8 64c-10 6-26 6-34-2z" fill="url(#mflor)" stroke="#14101c" stroke-width="2.5" stroke-linejoin="round"/>
+  <path d="M118 88c6-2 12-2 16 0l-6 62c-5 2-9 2-12 0z" fill="#eef1f4"/>
+  <path d="M119 112c4 3 9 3 13 0l-2 20c-3 2-7 2-10 0z" fill="#20242b" opacity=".85"/>
+  <path d="M116 88l4 18-6-4M136 89l-4 18 6-4" fill="url(#mflor)" stroke="#14101c" stroke-width="2"/>
+  
+  <path d="M138 98 160 110 154 84" fill="none" stroke="#2747a3" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M158 100 154 84" stroke="#b07a52" stroke-width="12" stroke-linecap="round"/>
+  
+  <ellipse cx="126" cy="60" rx="17" ry="20" fill="#b07a52"/><ellipse cx="111" cy="61" rx="4" ry="6" fill="#9c6a45"/>
+  <path d="M112 66c4 8 12 12 20 10" fill="none" stroke="#2a1d16" stroke-width="3" stroke-linecap="round" opacity=".7"/>
+  
+  <g fill="none" stroke="#14101c" stroke-width="2.6"><rect x="121" y="56" width="10" height="8" rx="2.5"/><rect x="133" y="56" width="8" height="8" rx="2.5"/><path d="M131 59h2M121 59l-8-1"/></g><path d="M128 72c3 2 7 2 9-1" fill="none" stroke="#5a3424" stroke-width="2" stroke-linecap="round"/>
+  
+  <g transform="translate(0 -3)">
+  <ellipse cx="124" cy="44" rx="40" ry="9" fill="url(#mpalha)" stroke="#8a6a32" stroke-width="2.5" transform="rotate(-6 124 44)"/>
+  <path d="M106 42c0-16 8-24 18-24s18 8 18 22c-10 4-26 5-36 2z" fill="url(#mpalha)" stroke="#8a6a32" stroke-width="2.5"/>
+  <path d="M106 38c10 3 26 3 36-1" fill="none" stroke="#5a3a22" stroke-width="4"/>
+  </g>
+</g>
+  <g clip-path="url(#mclip)" transform="translate(0 420)"><rect width="512" height="34" fill="#b5532a"/><path d="M0 4h512M0 30h512" stroke="#2a1410" stroke-width="3"/><path d="M6 24V10h18v6h-9v-3M42 10v14H24v-6h9v3" fill="none" stroke="#f4e6cf" stroke-width="3.4"/><path d="M70 24V10h18v6h-9v-3M106 10v14H24v-6h9v3" fill="none" stroke="#f4e6cf" stroke-width="3.4"/><path d="M134 24V10h18v6h-9v-3M170 10v14H24v-6h9v3" fill="none" stroke="#f4e6cf" stroke-width="3.4"/><path d="M198 24V10h18v6h-9v-3M234 10v14H24v-6h9v3" fill="none" stroke="#f4e6cf" stroke-width="3.4"/><path d="M262 24V10h18v6h-9v-3M298 10v14H24v-6h9v3" fill="none" stroke="#f4e6cf" stroke-width="3.4"/><path d="M326 24V10h18v6h-9v-3M362 10v14H24v-6h9v3" fill="none" stroke="#f4e6cf" stroke-width="3.4"/><path d="M390 24V10h18v6h-9v-3M426 10v14H24v-6h9v3" fill="none" stroke="#f4e6cf" stroke-width="3.4"/><path d="M454 24V10h18v6h-9v-3M490 10v14H24v-6h9v3" fill="none" stroke="#f4e6cf" stroke-width="3.4"/></g>
+  <defs><clipPath id="mclip"><rect width="512" height="512" rx="0"/></clipPath></defs>
+</svg>

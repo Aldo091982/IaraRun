@@ -683,3 +683,8 @@ body::after { right:0; background:
 /* Corredor paraense no banner (chapéu de palha e camisa florida) */
 .hero-runner img { width:100%; height:auto; display:block; filter:drop-shadow(0 0 22px rgba(242,183,5,.35)); }
 .hero-figure.hero-runner { transform:none; bottom:8px; }
+
+/* Logo: corredor paraense + nome */
+.brand-logo { width:40px; height:40px; display:block; flex:none; }
+.brand-run { color:var(--accent); }
+.brand-mark { display:none; }
