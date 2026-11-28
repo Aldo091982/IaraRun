@@ -768,3 +768,6 @@ body::after { right:0; background:
 
 /* Elementos marcados como ocultos ficam ocultos mesmo com display definido no estilo (ex.: prévias de imagem vazias) */
 [hidden] { display:none !important; }
+
+/* Crédito do desenvolvedor no rodapé */
+.footer-credit { margin-top:10px; font-size:.85rem; opacity:.85; }
