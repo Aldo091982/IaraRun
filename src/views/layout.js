@@ -72,7 +72,7 @@ function page(req, { title, body, wide = false, description, image, imageWidth, 
 ${shareMeta(req, { title, description, image, imageWidth, imageHeight, url, ogType })}
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap"><link rel="stylesheet" href="/static/css/app.css?v=${ASSET_V}"><script src="/static/js/app.js?v=${ASSET_V}" defer></script>${styles.map((f) => `<link rel="stylesheet" href="${esc(f)}?v=${ASSET_V}">`).join('')}${scripts.map((f) => `<script src="${esc(f)}?v=${ASSET_V}" defer></script>`).join('')}
 <link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#0b0b0b"><meta name="color-scheme" content="light">
-<link rel="icon" type="image/png" sizes="32x32" href="/static/img/favicon-32.png?v=2"><link rel="icon" type="image/svg+xml" href="/static/img/icon.svg?v=2">
+<link rel="icon" href="/static/img/favicon.ico?v=3" sizes="32x32"><link rel="icon" type="image/svg+xml" href="/static/img/icon.svg?v=3">
 <link rel="apple-touch-icon" href="/static/img/apple-touch-icon.png?v=2"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="${esc(APP_NAME)}"><meta name="format-detection" content="telephone=no">${analytics}</head>
 <body${req.user ? ` data-account="${accountTag(req.user.id)}"` : ''}><a class="skip" href="#conteudo">Pular para o conteúdo</a>${demoBanner}

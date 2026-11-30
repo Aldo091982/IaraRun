@@ -53,7 +53,8 @@ async function createApp() {
   });
   const swSource = require('node:fs').readFileSync(path.join(config.root, 'public', 'sw.js'), 'utf8').replaceAll('__VERSION__', ASSET_V);
   app.get('/sw.js', (req, res) => res.type('application/javascript').set({ 'Cache-Control': 'no-cache', 'Service-Worker-Allowed': '/' }).send(swSource));
-  app.get('/favicon.ico', (req, res) => res.redirect(301, '/static/img/favicon-32.png?v=2'));
+  // Símbolo da Iara sem fundo (16, 32 e 48 px). Sem redirecionamento: navegadores guardam 301 para sempre.
+  app.get('/favicon.ico', (req, res) => res.type('image/x-icon').sendFile(path.join(config.root, 'public', 'img', 'favicon.ico'), { maxAge: '1d' }));
   app.get('/offline', (req, res) => res.set('Cache-Control', 'no-cache').send(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0b0b0b"><title>Sem conexão · ${APP_NAME}</title><link rel="stylesheet" href="/static/css/app.css?v=${ASSET_V}"></head>
 <body class="offline-page"><main class="offline-box"><img src="/static/img/icon-192.png?v=2" alt="" width="96" height="96"><h1>Sem conexão</h1><p>Você está sem internet. Inscrições, pagamentos e resultados precisam de conexão para mostrar informações atualizadas.</p><p>Seus ingressos (QR Code da retirada do kit) abrem sem internet se você já os abriu neste aparelho.</p><p><a class="btn btn-lg" href="/minha-conta/ingressos">Meus ingressos</a></p><button class="btn btn-ghost btn-lg" onclick="location.reload()">Tentar de novo</button></main></body></html>`));
 

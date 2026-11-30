@@ -22,3 +22,24 @@ test('todas as páginas têm o link para instalar e a folha de instruções', as
   assert.match(r.text, /data-install-sheet/);
   assert.match(r.text, /data-install-banner/);
 });
+
+test('favicon: símbolo da Iara sem fundo, com versão para abas claras e escuras', async () => {
+  const base = await h.start();
+  const home = await new h.Client().get('/');
+  assert.match(home.text, /<link rel="icon" href="\/static\/img\/favicon\.ico\?v=3" sizes="32x32">/);
+  assert.match(home.text, /<link rel="icon" type="image\/svg\+xml" href="\/static\/img\/icon\.svg\?v=3">/);
+  assert.doesNotMatch(home.text, /favicon-32\.png\?v=2|icon\.svg\?v=2/);
+
+  const ico = await fetch(base + '/favicon.ico', { redirect: 'manual' });
+  assert.equal(ico.status, 200);
+  assert.match(ico.headers.get('content-type'), /^image\/x-icon/);
+  const bytes = new Uint8Array(await ico.arrayBuffer());
+  assert.deepEqual([...bytes.subarray(0, 4)], [0, 0, 1, 0]); // cabeçalho ICO
+  const count = bytes[4] | (bytes[5] << 8);
+  const sizes = Array.from({ length: count }, (_, i) => bytes[6 + i * 16] || 256).sort((a, b) => a - b);
+  assert.deepEqual(sizes, [16, 32, 48]);
+
+  const svg = await (await fetch(base + '/static/img/icon.svg')).text();
+  assert.match(svg, /prefers-color-scheme:\s*dark/);
+  assert.equal((svg.match(/<image /g) || []).length, 2);
+});
