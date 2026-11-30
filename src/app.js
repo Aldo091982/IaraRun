@@ -40,14 +40,14 @@ async function createApp() {
       id: '/', start_url: '/?origem=app', scope: '/', display: 'standalone', orientation: 'portrait',
       background_color: '#0b0b0b', theme_color: '#0b0b0b', categories: ['sports', 'lifestyle'],
       icons: [
-        { src: '/static/img/icon-192.png?v=2', sizes: '192x192', type: 'image/png', purpose: 'any' },
-        { src: '/static/img/icon-512.png?v=2', sizes: '512x512', type: 'image/png', purpose: 'any' },
-        { src: '/static/img/icon-maskable-512.png?v=2', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+        { src: '/static/img/icon-192.png?v=3', sizes: '192x192', type: 'image/png', purpose: 'any' },
+        { src: '/static/img/icon-512.png?v=3', sizes: '512x512', type: 'image/png', purpose: 'any' },
+        { src: '/static/img/icon-maskable-512.png?v=3', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
       ],
       shortcuts: [
-        { name: 'Eventos', url: '/eventos', icons: [{ src: '/static/img/icon-192.png?v=2', sizes: '192x192' }] },
-        { name: 'Meus ingressos', short_name: 'Ingressos', description: 'QR Code de retirada do kit, também sem internet', url: '/minha-conta/ingressos', icons: [{ src: '/static/img/icon-192.png?v=2', sizes: '192x192' }] },
-        { name: 'Minhas inscrições', url: '/minha-conta', icons: [{ src: '/static/img/icon-192.png?v=2', sizes: '192x192' }] },
+        { name: 'Eventos', url: '/eventos', icons: [{ src: '/static/img/icon-192.png?v=3', sizes: '192x192' }] },
+        { name: 'Meus ingressos', short_name: 'Ingressos', description: 'QR Code de retirada do kit, também sem internet', url: '/minha-conta/ingressos', icons: [{ src: '/static/img/icon-192.png?v=3', sizes: '192x192' }] },
+        { name: 'Minhas inscrições', url: '/minha-conta', icons: [{ src: '/static/img/icon-192.png?v=3', sizes: '192x192' }] },
       ],
     }));
   });
@@ -56,7 +56,7 @@ async function createApp() {
   // Símbolo da Iara sem fundo (16, 32 e 48 px). Sem redirecionamento: navegadores guardam 301 para sempre.
   app.get('/favicon.ico', (req, res) => res.sendFile(path.join(config.root, 'public', 'img', 'favicon.ico'), { maxAge: '1d', headers: { 'Content-Type': 'image/x-icon' } }));
   app.get('/offline', (req, res) => res.set('Cache-Control', 'no-cache').send(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0b0b0b"><title>Sem conexão · ${APP_NAME}</title><link rel="icon" href="/static/img/favicon.ico?v=4" sizes="32x32"><link rel="icon" type="image/svg+xml" href="/static/img/icon.svg?v=4"><link rel="stylesheet" href="/static/css/app.css?v=${ASSET_V}"></head>
-<body class="offline-page"><main class="offline-box"><img src="/static/img/icon-192.png?v=2" alt="" width="96" height="96"><h1>Sem conexão</h1><p>Você está sem internet. Inscrições, pagamentos e resultados precisam de conexão para mostrar informações atualizadas.</p><p>Seus ingressos (QR Code da retirada do kit) abrem sem internet se você já os abriu neste aparelho.</p><p><a class="btn btn-lg" href="/minha-conta/ingressos">Meus ingressos</a></p><button class="btn btn-ghost btn-lg" onclick="location.reload()">Tentar de novo</button></main></body></html>`));
+<body class="offline-page"><main class="offline-box"><img src="/static/img/icon-192.png?v=3" alt="" width="96" height="96"><h1>Sem conexão</h1><p>Você está sem internet. Inscrições, pagamentos e resultados precisam de conexão para mostrar informações atualizadas.</p><p>Seus ingressos (QR Code da retirada do kit) abrem sem internet se você já os abriu neste aparelho.</p><p><a class="btn btn-lg" href="/minha-conta/ingressos">Meus ingressos</a></p><button class="btn btn-ghost btn-lg" onclick="location.reload()">Tentar de novo</button></main></body></html>`));
 
   // Bibliotecas do navegador instaladas pelo npm (sem CDN): só o arquivo usado, com a mesma regra de cache dos estáticos
   const jsqrFile = require.resolve('jsqr/dist/jsQR.js'); // leitor de QR Code onde o navegador não tem BarcodeDetector (ex.: iPhone)
