@@ -26,9 +26,11 @@ test('todas as páginas têm o link para instalar e a folha de instruções', as
 test('favicon: símbolo da Iara sem fundo, com versão para abas claras e escuras', async () => {
   const base = await h.start();
   const home = await new h.Client().get('/');
-  assert.match(home.text, /<link rel="icon" href="\/static\/img\/favicon\.ico\?v=3" sizes="32x32">/);
-  assert.match(home.text, /<link rel="icon" type="image\/svg\+xml" href="\/static\/img\/icon\.svg\?v=3">/);
-  assert.doesNotMatch(home.text, /favicon-32\.png\?v=2|icon\.svg\?v=2/);
+  assert.match(home.text, /<link rel="icon" href="\/static\/img\/favicon\.ico\?v=4" sizes="32x32">/);
+  assert.match(home.text, /<link rel="icon" type="image\/svg\+xml" href="\/static\/img\/icon\.svg\?v=4">/);
+  assert.doesNotMatch(home.text, /favicon-32\.png\?v=2|icon\.svg\?v=[23]/);
+  const off = await new h.Client().get('/offline');
+  assert.match(off.text, /<link rel="icon" type="image\/svg\+xml" href="\/static\/img\/icon\.svg\?v=4">/);
 
   const ico = await fetch(base + '/favicon.ico', { redirect: 'manual' });
   assert.equal(ico.status, 200);
