@@ -16,6 +16,12 @@ const config = {
   // Interface de rede: 127.0.0.1 quando há proxy ou túnel na frente (padrão: todas)
   host: process.env.HOST || '0.0.0.0',
   baseUrl: (process.env.BASE_URL || `http://localhost:${process.env.PORT || 3000}`).replace(/\/$/, ''),
+  // Convite "Quer ser um patrocinador?" no rodapé: WhatsApp da plataforma (só dígitos, com 55 e DDD) e mensagem já escrita.
+  // SPONSOR_WHATSAPP=off esconde o convite.
+  sponsor: {
+    whatsapp: process.env.SPONSOR_WHATSAPP === 'off' ? '' : (process.env.SPONSOR_WHATSAPP || '559186405964').replace(/\D/g, ''),
+    message: process.env.SPONSOR_WHATSAPP_TEXT || '',
+  },
   db: {
     // postgres://usuario:senha@host:5432/banco — padrão: PostgreSQL local de desenvolvimento (npm run db:start)
     url: process.env.DATABASE_URL || `postgres://postgres:postgres@127.0.0.1:54329/plataforma_${env}`,

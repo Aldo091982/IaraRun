@@ -59,6 +59,18 @@ function shareMeta(req, { title, description, image, imageWidth, imageHeight, ur
     .map(([k, n, v]) => `<meta ${k}="${n}" content="${esc(v)}">`).join('') + `<link rel="canonical" href="${esc(canonical)}">`;
 }
 
+// Ícone do WhatsApp (Simple Icons, CC0)
+const WA_ICON = '<svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true" focusable="false"><path fill="currentColor" d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413Z"/></svg>';
+
+/** Convite do rodapé: abre o WhatsApp da plataforma com a mensagem de patrocínio já escrita. */
+function sponsorCta() {
+  const { whatsapp, message } = config.sponsor;
+  if (!whatsapp) return '';
+  const text = message || `Olá! Vim pelo site do ${APP_NAME} e quero ser patrocinador. Podem me passar mais informações?`;
+  const href = `https://wa.me/${whatsapp}?text=${encodeURIComponent(text)}`;
+  return `<a class="sponsor-cta" href="${esc(href)}" target="_blank" rel="noopener"><span class="sponsor-cta-icon">${WA_ICON}</span><span class="sponsor-cta-text"><strong>Quer ser um patrocinador?</strong><span>Divulgue sua marca nas corridas e eventos do Pará. Fale com a gente no WhatsApp.</span></span><span class="sponsor-cta-btn">Chamar no WhatsApp</span></a>`;
+}
+
 /** scripts/styles: arquivos extras (caminhos locais em /static) carregados só na página que usa. */
 function page(req, { title, body, wide = false, description, image, imageWidth, imageHeight, url, ogType, scripts = [], styles = [] }) {
   const flash = req.flash || [];
@@ -79,7 +91,7 @@ ${shareMeta(req, { title, description, image, imageWidth, imageHeight, url, ogTy
 <header class="topbar"><div class="wrap topbar-in"><a class="brand" href="/"><img class="brand-logo" src="/static/img/logo-mark.svg?v=${ASSET_V}" alt="" width="52" height="52">${brandName()}</a>
 <button class="menu-toggle" aria-expanded="false" aria-controls="menu">Menu</button><nav id="menu" class="nav" aria-label="Principal">${nav(req)}</nav></div></header>
 <main id="conteudo" class="${wide ? 'wrap wide' : 'wrap'}">${flash.map((f) => `<div class="alert alert-${esc(f.type)}" role="${f.type === 'error' ? 'alert' : 'status'}">${esc(f.msg)}</div>`).join('')}${body}</main>
-<footer class="footer"><div class="wrap"><p><strong>${APP_NAME}</strong> — plataforma de eventos esportivos.</p>
+<footer class="footer"><div class="wrap">${sponsorCta()}<p><strong>${APP_NAME}</strong> — plataforma de eventos esportivos.</p>
 <p><a class="install-link" href="/instalar">📲 Instalar o app no celular</a></p>
 <p><a href="/legal/terms">Termos de Uso</a> · <a href="/legal/privacy">Política de Privacidade</a> · <a href="/legal/organizer">Termos do Organizador</a> · <a href="/api/docs">API</a></p><p class="footer-credit">Desenvolvido por <a href="https://sabertecnologia.tech/" target="_blank" rel="noopener">Saber Tecnologia</a></p></div></footer>
 ${consent ? '' : `<div class="cookie" role="dialog" aria-label="Preferências de privacidade"><p>Usamos cookies essenciais para login e segurança. Cookies de medição (Google Analytics/Meta Pixel) só são ativados com sua autorização.</p><form method="post" action="/privacidade/cookies"><input type="hidden" name="_csrf" value="${esc(req.csrfToken || '')}"><button name="choice" value="essential" class="btn btn-ghost btn-sm">Somente essenciais</button> <button name="choice" value="all" class="btn btn-sm">Aceitar medição</button></form></div>`}

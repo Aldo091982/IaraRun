@@ -45,3 +45,13 @@ test('favicon: símbolo da Iara sem fundo, com versão para abas claras e escura
   assert.match(svg, /prefers-color-scheme:\s*dark/);
   assert.equal((svg.match(/<image /g) || []).length, 2);
 });
+
+test('rodapé convida para patrocínio pelo WhatsApp, com a mensagem já escrita', async () => {
+  const r = await new h.Client().get('/eventos');
+  const m = r.text.match(/<a class="sponsor-cta" href="([^"]+)" target="_blank" rel="noopener">/);
+  assert.ok(m, 'convite de patrocínio no rodapé');
+  assert.match(r.text, /Quer ser um patrocinador\?/);
+  const url = new URL(m[1].replaceAll('&amp;', '&'));
+  assert.equal(url.origin + url.pathname, 'https://wa.me/559186405964');
+  assert.match(url.searchParams.get('text'), /quero ser patrocinador/);
+});
