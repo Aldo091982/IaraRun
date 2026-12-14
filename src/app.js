@@ -68,6 +68,7 @@ async function createApp() {
   app.use('/static', express.static(path.join(config.root, 'public'), { maxAge: config.isProd ? '7d' : 0 }));
   app.use('/media', express.static(config.publicUploadDir, { maxAge: '1d' })); // somente arquivos públicos (logos, capas)
   app.use(require('./lib/analytics').middleware); // visitas: contagem anônima, sem cookies
+  app.use(require('./lib/health').track); // tempo de resposta (Administração › Saúde do servidor); arquivos estáticos ficam de fora
 
   // Webhooks precisam do corpo bruto antes dos parsers
   app.use('/webhooks', require('./routes/webhooks'));

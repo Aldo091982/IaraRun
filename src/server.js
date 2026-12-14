@@ -28,6 +28,8 @@ setInterval(purgeChat, 12 * 3600 * 1000).unref();
 const purgeKit = () => require('./lib/kitPickup').purgeExpired().catch((e) => console.error('retirada do kit', e.message));
 setTimeout(purgeKit, 120000).unref();
 setInterval(purgeKit, 12 * 3600 * 1000).unref();
+// Saúde do servidor: mede processador, memória e disco a cada 10 s e guarda um resumo por minuto (30 dias)
+require('./lib/health').start();
 // Recarrega as integrações salvas (útil com mais de uma instância do app)
 setInterval(() => { require('./lib/integrations').load().catch((e) => console.error('integrações', e.message)); }, 60000).unref();
 app.listen(config.port, config.host, () => console.log(`Plataforma em ${config.baseUrl} (escutando em ${config.host}:${config.port}) (ambiente: ${config.env}, pagamentos: ${config.mp.mode})`));

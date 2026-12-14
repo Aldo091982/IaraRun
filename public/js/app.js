@@ -426,4 +426,62 @@
     track.addEventListener('keydown', (e) => { if (e.key === 'ArrowRight') { e.preventDefault(); go(cur() + 1); } if (e.key === 'ArrowLeft') { e.preventDefault(); go(cur() - 1); } });
     mark();
   });
+
+  // Administração › Saúde do servidor: linha que acompanha o ponteiro (ou as setas do teclado) nos gráficos e
+  // atualização da tela a cada 30 s sem recarregar a página. Sem JS, a tabela abaixo dos gráficos tem os mesmos números.
+  const healthCharts = (root) => $$('.hc-plot[data-pts]', root).forEach((plot) => {
+    let pts; try { pts = JSON.parse(plot.dataset.pts); } catch { return; }
+    const cross = $('.hc-x', plot); const dot = $('.hc-dot', plot); const tip = $('.hc-tip', plot);
+    if (!Array.isArray(pts) || !pts.length || !cross || !dot || !tip) return;
+    let cur = pts.length - 1;
+    const off = () => { cross.hidden = true; dot.hidden = true; tip.hidden = true; };
+    const show = (i) => {
+      cur = Math.max(0, Math.min(pts.length - 1, i));
+      const [x, y, when, val, more] = pts[cur];
+      cross.style.left = `${x}%`; dot.style.left = `${x}%`; dot.style.top = `${y}%`;
+      const head = document.createElement('div'); const key = document.createElement('span'); key.className = 'hc-key';
+      const v = document.createElement('strong'); v.textContent = val; head.append(key, v); // valor primeiro, o resto depois
+      if (more) head.append(document.createTextNode(` · ${more}`));
+      const t = document.createElement('small'); t.textContent = when;
+      tip.replaceChildren(head, t);
+      cross.hidden = false; dot.hidden = false; tip.hidden = false;
+      const w = plot.clientWidth; const h = plot.clientHeight; const px = (x / 100) * w; const py = (y / 100) * h;
+      tip.style.left = `${Math.max(0, Math.min(w - tip.offsetWidth, px > w / 2 ? px - tip.offsetWidth - 12 : px + 12))}px`;
+      tip.style.top = `${py < h * 0.45 ? py + 12 : Math.max(-8, py - tip.offsetHeight - 12)}px`;
+    };
+    plot.addEventListener('pointermove', (e) => {
+      const r = plot.getBoundingClientRect(); if (!r.width) return;
+      const fx = ((e.clientX - r.left) / r.width) * 100;
+      let best = 0; for (let i = 1; i < pts.length; i++) if (Math.abs(pts[i][0] - fx) < Math.abs(pts[best][0] - fx)) best = i;
+      show(best);
+    });
+    plot.addEventListener('pointerleave', () => { if (document.activeElement !== plot) off(); });
+    plot.addEventListener('focus', () => show(cur));
+    plot.addEventListener('blur', off);
+    plot.addEventListener('keydown', (e) => {
+      const go = { ArrowLeft: cur - 1, ArrowRight: cur + 1, Home: 0, End: pts.length - 1 }[e.key];
+      if (go !== undefined) { e.preventDefault(); show(go); } else if (e.key === 'Escape') plot.blur();
+    });
+  });
+  const healthLive = $('[data-health-refresh]');
+  if (healthLive) {
+    healthCharts(healthLive);
+    const every = Math.max(15, Number(healthLive.dataset.healthRefresh) || 30) * 1000;
+    let busy = false;
+    setInterval(async () => {
+      if (busy || document.hidden || !window.fetch) return;
+      if (healthLive.contains(document.activeElement) && document.activeElement.matches('.hc-plot')) return; // quem lê pelo teclado não perde o ponto
+      busy = true; healthLive.classList.add('is-refreshing'); // mantém o desenho anterior, mais claro, até chegar o novo
+      try {
+        const u = new URL(location.href); u.searchParams.set('parcial', '1'); u.hash = '';
+        const res = await fetch(u, { credentials: 'same-origin', headers: { accept: 'text/html' } });
+        if (res.ok && !res.redirected) {
+          const open = $$('details[open][id]', healthLive).map((d) => d.id);
+          healthLive.innerHTML = await res.text();
+          open.forEach((id) => { const d = document.getElementById(id); if (d) d.open = true; });
+          healthCharts(healthLive);
+        }
+      } catch { /* sem conexão: tenta de novo na próxima volta */ } finally { busy = false; healthLive.classList.remove('is-refreshing'); }
+    }, every);
+  }
 })();

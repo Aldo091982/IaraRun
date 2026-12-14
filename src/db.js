@@ -1069,6 +1069,18 @@ $f$`,
   String.raw`UPDATE page_views SET path = regexp_replace(path, '/[0-9]+(?=/|$)', '/:id', 'g') WHERE path ~ '/[0-9]+(/|$)'`,
   String.raw`UPDATE page_views SET path = regexp_replace(path, '/(?=[A-Za-z0-9_-]*[0-9])(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{16,}(?=/|$)', '/:codigo', 'g') WHERE path ~ '^/(minha-conta|organizador|contexto)/'`,
 ],
+// 021 saúde do servidor (src/lib/health.js): um resumo por minuto de processador, memória, disco e tempo de
+// resposta, guardado por 30 dias. Só números da máquina: nenhum dado de pessoas.
+[
+  `CREATE TABLE IF NOT EXISTS server_health (
+  ts TIMESTAMPTZ NOT NULL DEFAULT now(),
+  cpu_avg REAL, cpu_max REAL, proc_cpu REAL,
+  mem_pct REAL, mem_avail_mb INT, swap_used_mb INT, rss_mb INT,
+  loop_p99_ms REAL, req_count INT NOT NULL DEFAULT 0, resp_p95_ms REAL, resp_max_ms REAL,
+  disk_pct REAL, disk_free_mb BIGINT
+)`,
+  'CREATE INDEX IF NOT EXISTS server_health_ts ON server_health(ts)',
+],
 ];
 
 let pool = null;
@@ -1191,4 +1203,6 @@ async function dropTestDatabase() {
 }
 /** Comandos de uma migração (para conferir nos testes que ela pode rodar de novo sem erro). */
 const migrationStatements = (version) => (migrations[version - 1] ? [...migrations[version - 1]] : null);
-module.exports = { open, one, all, run, tx, detached, setting, setSetting, close, dropTestDatabase, migrationsCount: migrations.length, migrationStatements };
+/** Conexões do pool da plataforma (Administração › Saúde do servidor). */
+const poolStats = () => (pool ? { size: config.db.poolSize, open: pool.totalCount, idle: pool.idleCount, waiting: pool.waitingCount } : null);
+module.exports = { open, one, all, run, tx, detached, setting, setSetting, close, dropTestDatabase, migrationsCount: migrations.length, migrationStatements, poolStats };

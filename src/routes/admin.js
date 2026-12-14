@@ -18,7 +18,7 @@ const { statusBadge } = require('../lib/statusLabels');
 
 const r = express.Router();
 r.use(requireAdmin);
-const nav = (active) => html`<h1>Administração</h1><nav class="subnav" aria-label="Administração">${[['/admin', 'Visão geral'], ['/admin/organizadores', 'Organizadores'], ['/admin/usuarios', 'Usuários'], ['/admin/eventos', 'Eventos'], ['/admin/suporte', 'Suporte'], ['/admin/banners', 'Banners'], ['/admin/campanhas', 'Campanhas'], ['/admin/parametros', 'Parâmetros'], ['/admin/recebimentos', 'Recebimentos e repasses'], ['/admin/visitas', 'Visitas'], ['/admin/integracoes', 'Integrações'], ['/admin/mensagens', 'Mensagens'], ['/admin/auditoria', 'Auditoria']].map(([h, l]) => html`<a href="${h}" ${active === h ? raw('aria-current="page"') : ''}>${l}</a>`)}</nav>`;
+const nav = (active) => html`<h1>Administração</h1><nav class="subnav" aria-label="Administração">${[['/admin', 'Visão geral'], ['/admin/organizadores', 'Organizadores'], ['/admin/usuarios', 'Usuários'], ['/admin/eventos', 'Eventos'], ['/admin/suporte', 'Suporte'], ['/admin/banners', 'Banners'], ['/admin/campanhas', 'Campanhas'], ['/admin/parametros', 'Parâmetros'], ['/admin/recebimentos', 'Recebimentos e repasses'], ['/admin/visitas', 'Visitas'], ['/admin/saude', 'Saúde do servidor'], ['/admin/integracoes', 'Integrações'], ['/admin/mensagens', 'Mensagens'], ['/admin/auditoria', 'Auditoria']].map(([h, l]) => html`<a href="${h}" ${active === h ? raw('aria-current="page"') : ''}>${l}</a>`)}</nav>`;
 
 // Recebimentos e repasses (regras, ajustes por organização, repasses com comprovante)
 r.use(require('./adminReceiving')(nav));
@@ -26,6 +26,9 @@ r.use(require('./adminReceiving')(nav));
 r.use(require('./adminAi')(nav));
 // Campanhas dos organizadores: moderação e visão geral dos envios
 r.use(require('./adminCampaigns')(nav));
+// Saúde do servidor: processador, memória, disco, tempo de resposta e banco, agora e no histórico
+const adminHealth = require('./adminHealth');
+r.use(adminHealth(nav));
 
 const CMP = { confere: ['Confere', 'ok'], diverge: ['Diverge', 'danger'], nao_encontrado: ['Não encontrado', 'warn'] };
 function aiCard(d, a) {
@@ -42,7 +45,8 @@ r.get('/', async (req, res) => {
   const c = await db.one(`SELECT (SELECT COUNT(*) FROM users) users, (SELECT COUNT(*) FROM organizations) orgs, (SELECT COUNT(*) FROM organizations WHERE status='verification_pending') pending,
     (SELECT COUNT(*) FROM events WHERE status='published') published, (SELECT COUNT(*) FROM registrations WHERE status='confirmed') regs, (SELECT COALESCE(SUM(total_cents),0) FROM orders WHERE status IN ('paid','partially_refunded')) gross,
     (SELECT COUNT(*) FROM support_tickets WHERE status='open' AND kind='platform') tickets, (SELECT COUNT(*) FROM payment_exceptions WHERE status='open') exc, (SELECT COUNT(*) FROM campaigns WHERE status='pending_approval') camp`);
-  res.page({ title: 'Administração', wide: true, body: html`${nav('/admin')}<section class="kpis">${[['Usuários', c.users], ['Organizadores', c.orgs], ['Verificações pendentes', c.pending], ['Eventos publicados', c.published], ['Inscrições confirmadas', c.regs], ['Volume confirmado', brl(c.gross)], ['Suporte aberto', c.tickets], ['Exceções de pagamento', c.exc]].map(([l, v]) => html`<div class="kpi"><span>${l}</span><strong>${String(v)}</strong></div>`)}</section>
+  const saude = await require('../lib/health').current().catch(() => null);
+  res.page({ title: 'Administração', wide: true, body: html`${nav('/admin')}${adminHealth.line(saude)}<section class="kpis">${[['Usuários', c.users], ['Organizadores', c.orgs], ['Verificações pendentes', c.pending], ['Eventos publicados', c.published], ['Inscrições confirmadas', c.regs], ['Volume confirmado', brl(c.gross)], ['Suporte aberto', c.tickets], ['Exceções de pagamento', c.exc]].map(([l, v]) => html`<div class="kpi"><span>${l}</span><strong>${String(v)}</strong></div>`)}</section>
   ${c.pending ? html`<p><a class="btn" href="/admin/organizadores?status=verification_pending">Analisar ${c.pending} verificação(ões)</a></p>` : ''}
   ${c.camp ? html`<p><a class="btn" href="/admin/campanhas#pendentes">Analisar ${c.camp} campanha(s) de organizadores</a></p>` : ''}` });
 });
