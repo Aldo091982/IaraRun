@@ -487,3 +487,39 @@ test('Pix no banco do organizador: credenciais criptografadas, cobrança de test
   assert.equal(line.holder, 'organizer'); assert.equal(line.due_to_platform, 500); assert.equal(line.state, 'due');
   assert.match((await o.c.get('/organizador/recebimentos/extrato')).text, /Devido à plataforma/);
 });
+
+test('Pix do organizador: client secret colado com texto em volta é recusado; 401 do banco diz o que conferir; falhas ficam na auditoria', async () => {
+  pixBank.setTransport(fakeBank);
+  const o = await f.organizer();
+  await o.c.post('/organizador/recebimentos/modelo', { modelo: 'organizer', ciente: 1 });
+  const form = (over = {}) => ({ bank: 'inter', env: 'sandbox', client_id: 'org-cid', cert_type: 'pem', pix_key: 'pix@org-teste.local', account: '99887766', ...over });
+  await o.c.postMultipart('/organizador/recebimentos/pix', form({ client_secret: 'org-secret' }));
+  const box = integ.unseal((await orgRow(o.org.id)).pix_bank);
+  box.cert = integ.encrypt(Buffer.from('CERT').toString('base64')); box.key = integ.encrypt(Buffer.from('KEY').toString('base64'));
+  await db.run('UPDATE organizations SET pix_bank=? WHERE id=?', integ.seal(box), o.org.id);
+  const saved = (await orgRow(o.org.id)).pix_bank;
+
+  // secret colado junto com o texto da página do banco: recusado, nada muda e o valor não volta na tela
+  const pasted = await o.c.postMultipart('/organizador/recebimentos/pix', form({ client_secret: 'Client Secret: org-secret   Copiar' }));
+  assert.match(pasted.text, /Client secret: cole só o código, sem espaços/);
+  assert.doesNotMatch(pasted.text, /org-secret/);
+  assert.equal((await orgRow(o.org.id)).pix_bank, saved, 'nada foi salvo');
+  const pastedId = await o.c.postMultipart('/organizador/recebimentos/pix', form({ client_id: 'org cid' }));
+  assert.match(pastedId.text, /Client ID: cole só o código/);
+  assert.equal((await orgRow(o.org.id)).pix_bank, saved);
+  assert.match((await o.c.get('/organizador/recebimentos')).text, /no Banco Inter tem 36 caracteres/, 'dica no campo');
+
+  // a conexão segue funcionando; o resultado vem marcado para o script levar à seção do Pix
+  const ok = await o.c.post('/organizador/recebimentos/pix/token', {});
+  assert.match(ok.text, /data-flash>Conexão com o seu banco funcionando/);
+
+  // secret errado (sem espaços): o 401 do banco vem com o que conferir
+  await o.c.postMultipart('/organizador/recebimentos/pix', form({ client_secret: 'outro-secret' }));
+  const bad = await o.c.post('/organizador/recebimentos/pix/token', {});
+  assert.match(bad.text, /respondeu 401/);
+  assert.match(bad.text, /confira se o Client ID e o Client secret são os da mesma integração do certificado/);
+  // falha ao gerar a cobrança de teste também fica na auditoria
+  const charge = await o.c.post('/organizador/recebimentos/pix/teste', {});
+  assert.match(charge.text, /Falha ao gerar a cobrança de teste/);
+  assert.ok(await db.one(`SELECT 1 FROM audit_log WHERE org_id=? AND action='org.pix_bank_test' AND detail LIKE '%"step":"charge","ok":false%'`, o.org.id));
+});

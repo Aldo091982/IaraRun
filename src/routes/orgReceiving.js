@@ -189,7 +189,10 @@ module.exports = function orgReceiving(orgHeader) {
       const c = await pixBank.chargeFor({ isTest: true, amountCents: 1, expiresAt: new Date(Date.now() + 30 * 60000).toISOString(), description: 'Teste de integração (R$ 0,01)', userId: req.user.id, pb, orgId: o.id });
       await audit(req, 'org.pix_bank_test', { orgId: o.id, entity: 'organization', entityId: o.id, detail: { step: 'charge', txid: c.txid } });
       res.redirect(303, `/organizador/recebimentos/pix/teste/${c.txid}`);
-    } catch (e) { res.flash('error', `Falha ao gerar a cobrança de teste: ${pixBank.describeError(e)}`); back(res, '#pix'); }
+    } catch (e) {
+      await audit(req, 'org.pix_bank_test', { orgId: o.id, entity: 'organization', entityId: o.id, detail: { step: 'charge', ok: false, error: e.code || e.status || 'erro' } });
+      res.flash('error', `Falha ao gerar a cobrança de teste: ${pixBank.describeError(e)}`); back(res, '#pix');
+    }
   });
   const testCharge = async (req) => { const ch = await db.one('SELECT * FROM pix_charges WHERE txid=? AND is_test=1 AND org_id=?', String(req.params.txid), req.org.id); if (!ch) throw new NotFound(); return ch; };
   r.get('/recebimentos/pix/teste/:txid', owner, async (req, res) => {

@@ -46,13 +46,13 @@ const SPEC = [
       { name: 'access_token', label: 'Access token', type: 'secret', target: 'mp.accessToken', hint: 'Começa com TEST- (testes) ou APP_USR- (produção). É a conta da plataforma.' },
       { name: 'webhook_secret', label: 'Chave secreta das notificações (webhook)', type: 'secret', target: 'mp.webhookSecret', hint: 'A mesma chave confere as notificações das contas conectadas dos organizadores.' },
       { name: 'collector_id', label: 'ID da conta recebedora (opcional)', type: 'text', target: 'mp.collectorId', hint: 'Confere se cada pagamento foi para a conta certa.' },
-      { name: 'client_id', label: 'Client ID do aplicativo (conexão das contas dos organizadores)', type: 'text', target: 'mp.clientId', hint: 'Suas integrações › aplicativo › Credenciais de produção › Client ID.' },
-      { name: 'client_secret', label: 'Client secret do aplicativo', type: 'secret', target: 'mp.clientSecret' },
+      { name: 'client_id', label: 'Client ID do aplicativo (conexão das contas dos organizadores)', type: 'text', token: true, target: 'mp.clientId', hint: 'Suas integrações › aplicativo › Credenciais de produção › Client ID.' },
+      { name: 'client_secret', label: 'Client secret do aplicativo', type: 'secret', token: true, target: 'mp.clientSecret' },
     ] },
   { id: 'paypal', title: 'PayPal', group: 'Pagamentos', help: 'developer.paypal.com › Apps & Credentials. Webhook: {BASE}/webhooks/paypal com os eventos CHECKOUT.ORDER.APPROVED e PAYMENT.CAPTURE.*.',
     fields: [
-      { name: 'client_id', label: 'Client ID', type: 'text', target: 'paypal.clientId' },
-      { name: 'client_secret', label: 'Secret', type: 'secret', target: 'paypal.clientSecret' },
+      { name: 'client_id', label: 'Client ID', type: 'text', token: true, target: 'paypal.clientId' },
+      { name: 'client_secret', label: 'Secret', type: 'secret', token: true, target: 'paypal.clientSecret' },
       { name: 'env', label: 'Ambiente', type: 'select', target: 'paypal.env', options: [['sandbox', 'Sandbox (testes)'], ['live', 'Produção']] },
       { name: 'webhook_id', label: 'ID do webhook', type: 'text', target: 'paypal.webhookId' },
       { name: 'merchant_id', label: 'Merchant ID esperado (opcional)', type: 'text', target: 'paypal.merchantId' },
@@ -67,8 +67,8 @@ const SPEC = [
     fields: [
       { name: 'bank', label: 'Banco', type: 'select', target: 'pixBank.bank', options: [['', 'Desativado'], ['inter', 'Banco Inter'], ['sicoob', 'Sicoob'], ['bb', 'Banco do Brasil'], ['itau', 'Itaú'], ['santander', 'Santander'], ['efi', 'Efí (antiga Gerencianet)']] },
       { name: 'env', label: 'Ambiente', type: 'select', target: 'pixBank.env', options: [['sandbox', 'Homologação (sandbox do banco)'], ['production', 'Produção']] },
-      { name: 'client_id', label: 'Client ID', type: 'text', target: 'pixBank.clientId' },
-      { name: 'client_secret', label: 'Client secret', type: 'secret', target: 'pixBank.clientSecret', hint: 'Sicoob normalmente não usa secret: deixe vazio.' },
+      { name: 'client_id', label: 'Client ID', type: 'text', token: true, target: 'pixBank.clientId' },
+      { name: 'client_secret', label: 'Client secret', type: 'secret', token: true, target: 'pixBank.clientSecret', hint: 'Cole só o código, sem espaços nem outros textos (no Banco Inter tem 36 caracteres, no mesmo formato do Client ID). Sicoob normalmente não usa secret: deixe vazio.' },
       { name: 'cert_type', label: 'Tipo de certificado', type: 'select', target: 'pixBank.certType', options: [['pem', 'Arquivos .crt/.pem + .key'], ['pfx', 'Arquivo .pfx/.p12 (com senha opcional)']] },
       { name: 'cert', label: 'Certificado (.crt/.pem/.cer)', type: 'file', accept: '.crt,.pem,.cer,.der', target: 'pixBank.cert', kind: 'cert' },
       { name: 'key', label: 'Chave privada (.key)', type: 'file', accept: '.key,.pem,.der', target: 'pixBank.key', kind: 'key' },
@@ -104,8 +104,8 @@ const SPEC = [
     ] },
   { id: 'google', title: 'Entrar com o Google', group: 'Acesso', help: 'Google Cloud Console › APIs e serviços › Credenciais › ID do cliente OAuth (aplicativo da Web). URI de redirecionamento autorizado: {BASE}/entrar/google/retorno.',
     fields: [
-      { name: 'client_id', label: 'ID do cliente', type: 'text', target: 'google.clientId' },
-      { name: 'client_secret', label: 'Chave secreta do cliente', type: 'secret', target: 'google.clientSecret' },
+      { name: 'client_id', label: 'ID do cliente', type: 'text', token: true, target: 'google.clientId' },
+      { name: 'client_secret', label: 'Chave secreta do cliente', type: 'secret', token: true, target: 'google.clientSecret' },
     ] },
   { id: 'cnpj', title: 'Consulta de CNPJ', group: 'Cadastro', help: 'Preenche razão social, nome fantasia, situação cadastral, CNAE e endereço a partir do CNPJ. BrasilAPI é gratuita e não pede token; a ReceitaWS aceita token opcional (plano pago); em "Outro fornecedor" use {cnpj} no endereço, por exemplo https://api.fornecedor.com/v1/cnpj/{cnpj} (somente https://; redirecionamentos não são seguidos). São dados públicos repassados por terceiros: não é validação direta junto à Receita Federal.',
     fields: [
@@ -308,6 +308,10 @@ const summarize = (fields, next) => Object.fromEntries(fields.map((f) => [f.name
  * Junta o formulário com os valores atuais (já no formato guardado: segredos e arquivos cifrados).
  * Segredo/arquivo em branco mantém o atual; "__remover" apaga. Usado também pelas contas próprias dos organizadores.
  */
+/** Credencial (client id/secret) é um código só: espaço no meio = texto colado junto. O valor não volta na mensagem. */
+function assertToken(f, v) {
+  if (f.token && v && /\s/.test(v)) throw new (require('./util').UserError)(`${f.label}: cole só o código, sem espaços nem outros textos. O valor colado tem ${v.length} caracteres e espaços no meio. Nada foi salvo.`);
+}
 function mergeFields(fields, body, files = {}, current = {}) {
   const next = {};
   for (const f of fields) {
@@ -321,6 +325,7 @@ function mergeFields(fields, body, files = {}, current = {}) {
     } else if (f.type === 'secret') {
       const typed = String(body[f.name] ?? '').trim();
       if (body[`${f.name}__remover`]) continue;
+      assertToken(f, typed);
       if (typed) next[f.name] = encrypt(typed);
       else if (current[f.name]) next[f.name] = current[f.name];
     } else if (f.type === 'checkboxes') {
@@ -335,6 +340,7 @@ function mergeFields(fields, body, files = {}, current = {}) {
       if (body[f.name] !== '' && body[f.name] != null && Number.isFinite(n) && n > 0 && n <= (f.max || 65535)) next[f.name] = Math.floor(n);
     } else {
       const v = String(body[f.name] ?? '').trim().slice(0, 500);
+      assertToken(f, v);
       if (v) next[f.name] = v;
     }
   }

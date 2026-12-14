@@ -17,7 +17,7 @@
 :root[data-theme="dark"] { --bg: #0f1412; --surface: #171e1b; --surface-2: #1f2824; --text: #e7eee9; --muted: #a3b2a9; --line: #2e3a34; --primary: #3fbf8f; --primary-ink: #06130e; --primary-soft: #173a2d; --accent: #ff8a4c; --ok: #5fd39a; --ok-bg: #133325; --warn: #f3c56b; --warn-bg: #3a2c10; --danger: #ff8b80; --danger-bg: #3d1714; --info: #8fb9f5; --info-bg: #142640; color-scheme: dark; }
 
 * { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; }
+html { -webkit-text-size-adjust: 100%; scroll-padding-top: 96px; } /* âncoras: o cabeçalho fixo não cobre a seção */
 body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
 a { color: var(--primary); text-underline-offset: 2px; }
 :focus-visible { outline: none; box-shadow: var(--focus); border-radius: 4px; }

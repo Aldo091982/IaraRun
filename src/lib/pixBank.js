@@ -146,7 +146,11 @@ async function token(pb = cur(), { force = false } = {}) {
     body = f.toString(); ctype = 'application/x-www-form-urlencoded';
   }
   const res = await transport({ method: 'POST', url: ep.token, headers: { Authorization: basic, 'Content-Type': ctype, 'Content-Length': Buffer.byteLength(body) }, body, agent: agent(pb) });
-  if (res.status >= 300 || !res.json?.access_token) throw bankError('Falha na autenticação (token)', res);
+  if (res.status >= 300 || !res.json?.access_token) {
+    const e = bankError('Falha na autenticação (token)', res);
+    if ([400, 401, 403].includes(res.status)) e.message += '. O banco recusou as credenciais: confira se o Client ID e o Client secret são os da mesma integração do certificado (copie de novo do internet banking, só o código) e se a integração está ativa no banco.';
+    throw e;
+  }
   cacheSet(tokenCache, fp, { value: res.json.access_token, exp: Date.now() + Math.max(30, Number(res.json.expires_in || 300) - 60) * 1000 });
   return res.json.access_token;
 }

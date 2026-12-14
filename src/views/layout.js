@@ -90,7 +90,7 @@ ${shareMeta(req, { title, description, image, imageWidth, imageHeight, url, ogTy
 <body${req.user ? ` data-account="${accountTag(req.user.id)}"` : ''}><a class="skip" href="#conteudo">Pular para o conteúdo</a>${demoBanner}
 <header class="topbar"><div class="wrap topbar-in"><a class="brand" href="/"><img class="brand-logo" src="/static/img/logo-mark.svg?v=${ASSET_V}" alt="" width="52" height="52">${brandName()}</a>
 <button class="menu-toggle" aria-expanded="false" aria-controls="menu">Menu</button><nav id="menu" class="nav" aria-label="Principal">${nav(req)}</nav></div></header>
-<main id="conteudo" class="${wide ? 'wrap wide' : 'wrap'}">${flash.map((f) => `<div class="alert alert-${esc(f.type)}" role="${f.type === 'error' ? 'alert' : 'status'}">${esc(f.msg)}</div>`).join('')}${body}</main>
+<main id="conteudo" class="${wide ? 'wrap wide' : 'wrap'}">${flash.map((f) => `<div class="alert alert-${esc(f.type)}" role="${f.type === 'error' ? 'alert' : 'status'}" data-flash>${esc(f.msg)}</div>`).join('')}${body}</main>
 <footer class="footer"><div class="wrap">${sponsorCta()}<p><strong>${APP_NAME}</strong> — plataforma de eventos esportivos.</p>
 <p><a class="install-link" href="/instalar">📲 Instalar o app no celular</a></p>
 <p><a href="/legal/terms">Termos de Uso</a> · <a href="/legal/privacy">Política de Privacidade</a> · <a href="/legal/organizer">Termos do Organizador</a> · <a href="/api/docs">API</a></p><p class="footer-credit">Desenvolvido por <a href="https://sabertecnologia.tech/" target="_blank" rel="noopener">Saber Tecnologia</a></p></div></footer>

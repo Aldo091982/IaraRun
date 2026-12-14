@@ -3,6 +3,21 @@
   const $ = (s, el = document) => el.querySelector(s);
   const $$ = (s, el = document) => Array.from(el.querySelectorAll(s));
 
+  // Resultado de uma ação + volta para uma seção (#ancora): a mensagem sai do topo e vai para dentro da seção,
+  // onde a pessoa está olhando (ex.: "Testar conexão" em Recebimentos). Sem JS, ela continua no topo da página.
+  (() => {
+    const bar = $('.topbar');
+    if (bar) document.documentElement.style.scrollPaddingTop = `${bar.offsetHeight + 12}px`; // o cabeçalho fixo não cobre a seção
+    let target = null;
+    try { target = location.hash.length > 1 ? document.getElementById(decodeURIComponent(location.hash.slice(1))) : null; } catch { /* âncora inválida */ }
+    const flashes = $$('main > [data-flash]');
+    if (!target || !flashes.length || !target.closest('main') || target.tagName === 'MAIN') return;
+    const box = document.createDocumentFragment(); flashes.forEach((f) => box.append(f));
+    const head = $(':scope > summary, :scope > h2, :scope > h3', target);
+    if (head) head.after(box); else target.prepend(box);
+    requestAnimationFrame(() => target.scrollIntoView({ block: 'start' }));
+  })();
+
   const t = $('.menu-toggle');
   if (t) t.addEventListener('click', () => { const open = t.getAttribute('aria-expanded') === 'true'; t.setAttribute('aria-expanded', String(!open)); $('#menu').classList.toggle('open', !open); });
 
