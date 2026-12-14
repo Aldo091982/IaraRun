@@ -447,12 +447,29 @@
     const GESTURES = ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'];
     const onGesture = (e) => {
       if (!wants || !audio.paused) { disarm(); return; }
-      if (e.target && e.target.closest && e.target.closest('[data-trilha-btn], .trilha-top')) return; // o próprio botão decide
+      if (e.target && e.target.closest && e.target.closest('[data-trilha-btn], .trilha-top, .trilha-aviso-fechar')) return; // o próprio botão decide
       audio.play().then(disarm, () => { /* ainda bloqueado: tenta no próximo gesto */ });
     };
     const arm = () => GESTURES.forEach((t) => document.addEventListener(t, onGesture, true));
     function disarm() { GESTURES.forEach((t) => document.removeEventListener(t, onGesture, true)); }
-    const start = () => audio.play().catch(() => { sync(); arm(); });
+    // Celular (e PC na primeira visita): o navegador só libera som depois de um toque; rolar a página não conta.
+    // Uma faixa logo abaixo do topo convida ao toque (qualquer toque na página também inicia) e tem o × "sem música".
+    let hint = null; let resumed = false;
+    const hideHint = () => { if (hint) { hint.remove(); hint = null; } };
+    const showHint = () => {
+      const bar = $('.topbar'); if (hint || !wants || !bar) return;
+      const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+      hint = document.createElement('div'); hint.className = 'trilha-aviso';
+      const play = document.createElement('button'); play.type = 'button'; play.className = 'trilha-aviso-tocar';
+      play.textContent = `♪ ${coarse ? 'Toque' : 'Clique'} para ${resumed ? 'continuar a música' : 'ouvir a trilha oficial'}`;
+      play.addEventListener('click', () => { wants = true; off(false); audio.play().catch(() => {}); });
+      const no = document.createElement('button'); no.type = 'button'; no.className = 'trilha-aviso-fechar';
+      no.setAttribute('aria-label', 'Sem música'); no.title = 'Sem música'; no.textContent = '×';
+      no.addEventListener('click', () => { wants = false; off(true); disarm(); hideHint(); sync(); store(); });
+      hint.append(play, no); bar.append(hint);
+      document.documentElement.style.setProperty('--trilha-aviso-h', `${hint.offsetHeight}px`);
+    };
+    const start = () => audio.play().catch(() => { sync(); arm(); showHint(); });
     const topButton = () => {
       if (top) return top;
       const bar = $('.topbar-in'); if (!bar) return null;
@@ -473,25 +490,24 @@
       }
     };
     function toggle() {
-      if (audio.paused) { wants = true; off(false); audio.play().catch(() => sync()); } else { wants = false; off(true); disarm(); audio.pause(); }
+      if (audio.paused) { wants = true; off(false); audio.play().catch(() => sync()); } else { wants = false; off(true); disarm(); hideHint(); audio.pause(); }
       sync(); store();
     }
     btn.addEventListener('click', toggle);
-    audio.addEventListener('play', () => { wants = true; sync(); store(); });
+    audio.addEventListener('play', () => { wants = true; hideHint(); disarm(); sync(); store(); });
     audio.addEventListener('pause', () => { sync(); store(); });
     window.addEventListener('pagehide', store);
     document.addEventListener('visibilitychange', () => { if (document.hidden) store(); });
     let saved = null; try { saved = JSON.parse(sessionStorage.getItem(KEY) || 'null'); } catch { saved = null; }
     const saveData = Boolean(navigator.connection && navigator.connection.saveData);
     if (saved && saved.on && Date.now() - saved.at < 30 * 60000) { // vinha tocando na página anterior: continua
-      wants = true;
-      audio.addEventListener('loadedmetadata', () => {
-        let t = Number(saved.t) + (Date.now() - saved.at) / 1000;
-        if (audio.duration) t %= audio.duration;
-        try { audio.currentTime = t; } catch { /* volta do início */ }
-        start();
-      }, { once: true });
-      audio.preload = 'auto'; audio.load(); sync();
+      wants = true; resumed = true;
+      // ponto da música: onde estava + o tempo da troca de página. O iPhone só carrega o áudio depois do toque,
+      // então tenta tocar já e posiciona quando os dados chegarem (sem esperar por eles para pedir o toque).
+      const at = Number(saved.t || 0) + Math.min(10, (Date.now() - saved.at) / 1000);
+      const seek = () => { try { audio.currentTime = audio.duration ? at % audio.duration : at; } catch { /* volta do início */ } };
+      if (audio.readyState >= 1) seek(); else audio.addEventListener('loadedmetadata', seek, { once: true });
+      audio.preload = 'auto'; start(); sync();
     } else if (auto && !off() && !saveData) { // começa sozinha (quem pausou antes fica sem música)
       wants = true; audio.preload = 'auto'; start(); sync();
     }

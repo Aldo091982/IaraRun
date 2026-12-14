@@ -1129,3 +1129,11 @@ html.scanner-open, html.scanner-open body { overflow:hidden; }
 @media (max-width: 760px) { .trilha-top { order:0; margin-left:auto; } .trilha-top + .menu-toggle { margin-left:8px; } }
 @media (max-width: 480px) { .trilha-head { align-items:flex-start; } .trilha-btn { padding:0 14px; } .trilha-top span:last-child { display:none; } }
 @media print { .trilha, .trilha-top { display:none; } }
+/* Faixa "Toque aqui para ouvir a trilha oficial": aparece quando o navegador bloqueia o som até o primeiro toque
+   (celular, ou PC na primeira visita). Fica no topo fixo, então acompanha a rolagem; × = sem música. */
+.trilha-aviso { display:flex; align-items:center; justify-content:center; gap:8px; padding:4px max(12px, env(safe-area-inset-right, 0px)) 4px max(12px, env(safe-area-inset-left, 0px)); background:#ffe27a; color:#2a0f33; }
+.trilha-aviso-tocar { flex:0 1 auto; min-height:44px; padding:0 8px; border:0; background:transparent; color:inherit; font:inherit; font-weight:800; font-size:.95rem; cursor:pointer; text-align:center; }
+.trilha-aviso-tocar:focus-visible, .trilha-aviso-fechar:focus-visible { outline:3px solid #2a0f33; outline-offset:2px; border-radius:8px; }
+.trilha-aviso-fechar { flex:none; width:44px; height:44px; border:0; border-radius:50%; background:rgba(42,15,51,.1); color:inherit; font-size:1.5rem; line-height:1; cursor:pointer; }
+body:has(.trilha-aviso) .install-banner.at-top { top:calc(68px + var(--trilha-aviso-h, 52px) + env(safe-area-inset-top, 0px)); }
+@media print { .trilha-aviso { display:none; } }
