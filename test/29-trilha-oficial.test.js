@@ -22,6 +22,18 @@ test('rodapé de todas as páginas: trilha oficial, direitos autorais e, abaixo,
   }
 });
 
+test('a música começa sozinha nas páginas do público e do atleta, mas não nas áreas da equipe', async () => {
+  for (const path of ['/', '/eventos', '/entrar']) assert.match((await new h.Client().get(path)).text, /data-trilha data-trilha-auto="1"/, path);
+  const c = new h.Client(); await h.login(c, await h.makeAdmin('trilha@teste.local')); await c.post('/contexto', { context: 'admin' });
+  for (const path of ['/admin', '/admin/saude?periodo=1h']) {
+    const r = await c.get(path);
+    assert.equal(r.status, 200, path);
+    assert.match(r.text, /data-trilha aria-labelledby/, path); // o rodapé continua com o botão Ouvir
+    assert.doesNotMatch(r.text, /data-trilha-auto/, path);
+  }
+  assert.match((await c.get('/minha-conta')).text, /data-trilha-auto="1"/); // área do atleta
+});
+
 test('música é servida por partes (o tocador pula para qualquer ponto) e o PDF abre no navegador', async () => {
   const a = await fetch(`${base}/static/audio/chegando-na-amazonia-renato-rosas.mp3`, { headers: { range: 'bytes=0-99' } });
   assert.equal(a.status, 206);

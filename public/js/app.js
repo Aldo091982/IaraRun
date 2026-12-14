@@ -427,17 +427,32 @@
     mark();
   });
 
-  // Trilha oficial (rodapé): botão Ouvir/Pausar no lugar do tocador do navegador. A música só começa quando a pessoa
-  // manda e continua de onde estava ao trocar de página (sessionStorage); enquanto toca, um botão no topo permite pausar
-  // sem ir até o rodapé. Se o navegador bloquear o som na página nova (comum no iPhone), o botão do topo vira "Continuar".
+  // Trilha oficial (rodapé): música de fundo com botão Ouvir/Pausar no lugar do tocador do navegador.
+  // - Nas páginas com data-trilha-auto (público e atleta) começa sozinha: tenta tocar ao abrir e, se o navegador
+  //   bloquear som automático (primeira visita, iPhone, Firefox), começa no primeiro toque, clique ou tecla na página.
+  // - Continua de onde estava ao trocar de página (sessionStorage). Enquanto toca, um botão no topo permite pausar.
+  // - Quem pausa não ouve de novo sozinho, nem nas próximas visitas (localStorage), até apertar Ouvir.
+  // - Com economia de dados ligada no celular, não começa sozinha (o arquivo tem 3,7 MB).
   (() => {
     const box = $('[data-trilha]'); const audio = box && $('[data-trilha-audio]', box);
     const btn = box && $('[data-trilha-btn]', box); const label = box && $('[data-trilha-label]', box);
     if (!audio || !btn || !label || typeof audio.play !== 'function') return;
-    const KEY = 'trilha-v1'; const ico = $('.trilha-ico', btn);
+    const KEY = 'trilha-v1'; const OFF = 'trilha-desligada'; const ico = $('.trilha-ico', btn);
+    const auto = box.dataset.trilhaAuto === '1';
     let wants = false; let top = null;
-    audio.removeAttribute('controls'); btn.hidden = false; audio.volume = 0.6;
+    audio.removeAttribute('controls'); btn.hidden = false; audio.volume = 0.5;
+    const off = (v) => { try { if (v === undefined) return localStorage.getItem(OFF) === '1'; if (v) localStorage.setItem(OFF, '1'); else localStorage.removeItem(OFF); } catch { /* modo privado */ } return false; };
     const store = () => { try { sessionStorage.setItem(KEY, JSON.stringify({ on: wants, t: audio.currentTime || 0, at: Date.now() })); } catch { /* modo privado */ } };
+    // primeiro gesto da pessoa na página: é quando o navegador libera o som
+    const GESTURES = ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'];
+    const onGesture = (e) => {
+      if (!wants || !audio.paused) { disarm(); return; }
+      if (e.target && e.target.closest && e.target.closest('[data-trilha-btn], .trilha-top')) return; // o próprio botão decide
+      audio.play().then(disarm, () => { /* ainda bloqueado: tenta no próximo gesto */ });
+    };
+    const arm = () => GESTURES.forEach((t) => document.addEventListener(t, onGesture, true));
+    function disarm() { GESTURES.forEach((t) => document.removeEventListener(t, onGesture, true)); }
+    const start = () => audio.play().catch(() => { sync(); arm(); });
     const topButton = () => {
       if (top) return top;
       const bar = $('.topbar-in'); if (!bar) return null;
@@ -450,15 +465,15 @@
     const sync = () => {
       const on = !audio.paused;
       btn.setAttribute('aria-pressed', String(on)); label.textContent = on ? 'Pausar' : 'Ouvir'; if (ico) ico.textContent = on ? '❚❚' : '▶';
-      if (on || wants || top) { // depois de pausar, o botão do topo fica nesta página como "Continuar"
+      if (on || wants || top) { // esperando o primeiro toque ou pausada: o botão do topo fica como "Tocar música"
         const t = topButton(); if (!t) return;
         t.setAttribute('aria-pressed', String(on));
-        t.setAttribute('aria-label', on ? 'Pausar música de fundo' : 'Continuar música de fundo');
-        t.firstChild.textContent = on ? '♪ ❚❚' : '♪ ▶'; t.lastChild.textContent = on ? 'Pausar música' : 'Continuar música';
+        t.setAttribute('aria-label', on ? 'Pausar música de fundo' : 'Tocar música de fundo');
+        t.firstChild.textContent = on ? '♪ ❚❚' : '♪ ▶'; t.lastChild.textContent = on ? 'Pausar música' : 'Tocar música';
       }
     };
     function toggle() {
-      if (audio.paused) { wants = true; audio.play().catch(() => sync()); } else { wants = false; audio.pause(); }
+      if (audio.paused) { wants = true; off(false); audio.play().catch(() => sync()); } else { wants = false; off(true); disarm(); audio.pause(); }
       sync(); store();
     }
     btn.addEventListener('click', toggle);
@@ -467,15 +482,18 @@
     window.addEventListener('pagehide', store);
     document.addEventListener('visibilitychange', () => { if (document.hidden) store(); });
     let saved = null; try { saved = JSON.parse(sessionStorage.getItem(KEY) || 'null'); } catch { saved = null; }
-    if (saved && saved.on && Date.now() - saved.at < 30 * 60000) {
+    const saveData = Boolean(navigator.connection && navigator.connection.saveData);
+    if (saved && saved.on && Date.now() - saved.at < 30 * 60000) { // vinha tocando na página anterior: continua
       wants = true;
       audio.addEventListener('loadedmetadata', () => {
         let t = Number(saved.t) + (Date.now() - saved.at) / 1000;
         if (audio.duration) t %= audio.duration;
         try { audio.currentTime = t; } catch { /* volta do início */ }
-        audio.play().catch(() => sync()); // bloqueado: fica o botão "Continuar música" no topo
+        start();
       }, { once: true });
       audio.preload = 'auto'; audio.load(); sync();
+    } else if (auto && !off() && !saveData) { // começa sozinha (quem pausou antes fica sem música)
+      wants = true; audio.preload = 'auto'; start(); sync();
     }
   })();
 

@@ -74,16 +74,20 @@ function sponsorCta() {
 /**
  * Trilha oficial no rodapé de todas as páginas: "Chegando na Amazônia", de Renato Rosas, com os direitos autorais
  * e, logo abaixo, o portfólio do artista em PDF. Sem JS, aparece o tocador do navegador; com JS (public/js/app.js),
- * um botão Ouvir/Pausar, e a música continua de onde estava ao trocar de página. Nunca começa sozinha na primeira
- * visita (os navegadores bloqueiam som automático) e só é baixada quando a pessoa aperta o play.
+ * um botão Ouvir/Pausar e a música continua de onde estava ao trocar de página.
+ * Começa sozinha (data-trilha-auto) nas páginas do público e do atleta: tenta tocar ao abrir e, se o navegador
+ * bloquear som automático, toca no primeiro toque, clique ou tecla. Quem pausa não ouve de novo sozinho.
+ * Nas áreas da equipe (administração, organizador, retirada do kit e leitura do QR do kit em /k/) não começa sozinha.
  */
+const NO_AUTO = /^\/(admin|organizador|k)(\/|$)/;
 const TRILHA = {
   title: 'Chegando na Amazônia', artist: 'Renato Rosas',
   audio: '/static/audio/chegando-na-amazonia-renato-rosas.mp3', pdf: '/static/docs/portfolio-renato-rosas.pdf', pdfSize: '7 MB',
 };
-function trilha() {
+function trilha(req) {
   const t = TRILHA;
-  return `<section class="trilha" data-trilha aria-labelledby="trilha-titulo">
+  const auto = !NO_AUTO.test(String(req?.originalUrl || '').split('?')[0]); // originalUrl: req.path é relativo ao router
+  return `<section class="trilha" data-trilha${auto ? ' data-trilha-auto="1"' : ''} aria-labelledby="trilha-titulo">
 <div class="trilha-head"><button type="button" class="trilha-btn" data-trilha-btn aria-pressed="false" hidden><span class="trilha-ico" aria-hidden="true">▶</span><span data-trilha-label>Ouvir</span></button>
 <div><p class="trilha-kicker">♪ Trilha oficial da ${esc(APP_NAME)}</p><h2 class="trilha-title" id="trilha-titulo">“${esc(t.title)}” — ${esc(t.artist)}</h2></div></div>
 <audio class="trilha-audio" data-trilha-audio src="${t.audio}" preload="none" controls loop>Seu navegador não toca áudio. <a href="${t.audio}">Baixar a música</a>.</audio>
@@ -112,7 +116,7 @@ ${shareMeta(req, { title, description, image, imageWidth, imageHeight, url, ogTy
 <header class="topbar"><div class="wrap topbar-in"><a class="brand" href="/"><img class="brand-logo" src="/static/img/logo-mark.svg?v=${ASSET_V}" alt="" width="52" height="52">${brandName()}</a>
 <button class="menu-toggle" aria-expanded="false" aria-controls="menu">Menu</button><nav id="menu" class="nav" aria-label="Principal">${nav(req)}</nav></div></header>
 <main id="conteudo" class="${wide ? 'wrap wide' : 'wrap'}">${flash.map((f) => `<div class="alert alert-${esc(f.type)}" role="${f.type === 'error' ? 'alert' : 'status'}" data-flash>${esc(f.msg)}</div>`).join('')}${body}</main>
-<footer class="footer"><div class="wrap">${sponsorCta()}${trilha()}<p><strong>${APP_NAME}</strong> — plataforma de eventos esportivos.</p>
+<footer class="footer"><div class="wrap">${sponsorCta()}${trilha(req)}<p><strong>${APP_NAME}</strong> — plataforma de eventos esportivos.</p>
 <p><a class="install-link" href="/instalar">📲 Instalar o app no celular</a></p>
 <p><a href="/legal/terms">Termos de Uso</a> · <a href="/legal/privacy">Política de Privacidade</a> · <a href="/legal/organizer">Termos do Organizador</a> · <a href="/api/docs">API</a></p><p class="footer-credit">Desenvolvido por <a href="https://sabertecnologia.tech/" target="_blank" rel="noopener">Saber Tecnologia</a></p></div></footer>
 ${consent ? '' : `<div class="cookie" role="dialog" aria-label="Preferências de privacidade"><p>Usamos cookies essenciais para login e segurança. Cookies de medição (Google Analytics/Meta Pixel) só são ativados com sua autorização.</p><form method="post" action="/privacidade/cookies"><input type="hidden" name="_csrf" value="${esc(req.csrfToken || '')}"><button name="choice" value="essential" class="btn btn-ghost btn-sm">Somente essenciais</button> <button name="choice" value="all" class="btn btn-sm">Aceitar medição</button></form></div>`}
