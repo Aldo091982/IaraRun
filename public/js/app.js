@@ -427,6 +427,58 @@
     mark();
   });
 
+  // Trilha oficial (rodapé): botão Ouvir/Pausar no lugar do tocador do navegador. A música só começa quando a pessoa
+  // manda e continua de onde estava ao trocar de página (sessionStorage); enquanto toca, um botão no topo permite pausar
+  // sem ir até o rodapé. Se o navegador bloquear o som na página nova (comum no iPhone), o botão do topo vira "Continuar".
+  (() => {
+    const box = $('[data-trilha]'); const audio = box && $('[data-trilha-audio]', box);
+    const btn = box && $('[data-trilha-btn]', box); const label = box && $('[data-trilha-label]', box);
+    if (!audio || !btn || !label || typeof audio.play !== 'function') return;
+    const KEY = 'trilha-v1'; const ico = $('.trilha-ico', btn);
+    let wants = false; let top = null;
+    audio.removeAttribute('controls'); btn.hidden = false; audio.volume = 0.6;
+    const store = () => { try { sessionStorage.setItem(KEY, JSON.stringify({ on: wants, t: audio.currentTime || 0, at: Date.now() })); } catch { /* modo privado */ } };
+    const topButton = () => {
+      if (top) return top;
+      const bar = $('.topbar-in'); if (!bar) return null;
+      top = document.createElement('button'); top.type = 'button'; top.className = 'trilha-top';
+      top.append(document.createElement('span'), document.createElement('span'));
+      top.addEventListener('click', () => toggle());
+      bar.insertBefore(top, $('.menu-toggle', bar));
+      return top;
+    };
+    const sync = () => {
+      const on = !audio.paused;
+      btn.setAttribute('aria-pressed', String(on)); label.textContent = on ? 'Pausar' : 'Ouvir'; if (ico) ico.textContent = on ? '❚❚' : '▶';
+      if (on || wants || top) { // depois de pausar, o botão do topo fica nesta página como "Continuar"
+        const t = topButton(); if (!t) return;
+        t.setAttribute('aria-pressed', String(on));
+        t.setAttribute('aria-label', on ? 'Pausar música de fundo' : 'Continuar música de fundo');
+        t.firstChild.textContent = on ? '♪ ❚❚' : '♪ ▶'; t.lastChild.textContent = on ? 'Pausar música' : 'Continuar música';
+      }
+    };
+    function toggle() {
+      if (audio.paused) { wants = true; audio.play().catch(() => sync()); } else { wants = false; audio.pause(); }
+      sync(); store();
+    }
+    btn.addEventListener('click', toggle);
+    audio.addEventListener('play', () => { wants = true; sync(); store(); });
+    audio.addEventListener('pause', () => { sync(); store(); });
+    window.addEventListener('pagehide', store);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) store(); });
+    let saved = null; try { saved = JSON.parse(sessionStorage.getItem(KEY) || 'null'); } catch { saved = null; }
+    if (saved && saved.on && Date.now() - saved.at < 30 * 60000) {
+      wants = true;
+      audio.addEventListener('loadedmetadata', () => {
+        let t = Number(saved.t) + (Date.now() - saved.at) / 1000;
+        if (audio.duration) t %= audio.duration;
+        try { audio.currentTime = t; } catch { /* volta do início */ }
+        audio.play().catch(() => sync()); // bloqueado: fica o botão "Continuar música" no topo
+      }, { once: true });
+      audio.preload = 'auto'; audio.load(); sync();
+    }
+  })();
+
   // Administração › Saúde do servidor: linha que acompanha o ponteiro (ou as setas do teclado) nos gráficos e
   // atualização da tela a cada 30 s sem recarregar a página. Sem JS, a tabela abaixo dos gráficos tem os mesmos números.
   const healthCharts = (root) => $$('.hc-plot[data-pts]', root).forEach((plot) => {

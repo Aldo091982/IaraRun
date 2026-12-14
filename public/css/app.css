@@ -1108,3 +1108,24 @@ html.scanner-open, html.scanner-open body { overflow:hidden; }
 [data-health-refresh] { transition:opacity .2s; } [data-health-refresh].is-refreshing { opacity:.6; }
 @media (max-width: 560px) { .hc-chart { grid-template-columns:48px 1fr 52px; height:130px; } .hc-xaxis { padding:0 52px 0 48px; } }
 @media (forced-colors: active) { .hc-line { stroke:CanvasText; } .hc-end, .hc-dot { background:CanvasText; } .meter span { background:CanvasText; } }
+
+/* ===== Trilha oficial no rodapé (música de fundo + direitos autorais + portfólio do artista) ===== */
+.trilha { margin:0 0 24px; padding:16px 18px; border-radius:14px; background:rgba(255,255,255,.06); border:1px solid rgba(255,255,255,.16); color:#d9c8dc; }
+.trilha-head { display:flex; align-items:center; gap:14px; }
+.trilha-kicker { margin:0; font-size:.8rem; letter-spacing:.04em; text-transform:uppercase; color:#ffe27a; font-weight:700; }
+.trilha-title { margin:2px 0 0; font-size:1.1rem; line-height:1.3; color:#fff; font-style:normal; text-transform:none; letter-spacing:0; }
+.trilha-btn { flex:none; display:inline-flex; align-items:center; gap:8px; min-height:48px; padding:0 18px; border-radius:999px; border:0; background:#ffe27a; color:#2a0f33; font:inherit; font-weight:800; cursor:pointer; }
+.trilha-btn:hover { filter:brightness(1.06); } .trilha-btn:focus-visible { outline:3px solid #fff; outline-offset:2px; }
+.trilha-btn[aria-pressed="true"] { background:#fff; }
+.trilha-ico { font-size:.95rem; line-height:1; }
+.trilha-audio { display:block; width:100%; max-width:420px; margin:12px 0 0; }
+.trilha-audio:not([controls]) { display:none; }
+.trilha-rights { margin:12px 0 0; font-size:.8rem; line-height:1.45; color:#cbb7cf; }
+.trilha-pdf { margin:10px 0 0; padding-top:10px; border-top:1px solid rgba(255,255,255,.14); font-size:.92rem; }
+.trilha-pdf a { font-weight:700; } .trilha-pdf span:last-child { color:#cbb7cf; font-size:.85rem; }
+/* Botão de pausa no topo, enquanto a música toca (dá para parar sem ir até o rodapé) */
+.trilha-top { order:2; margin-left:4px; display:inline-flex; align-items:center; gap:6px; min-height:40px; padding:0 12px; border-radius:999px; border:1px solid rgba(255,255,255,.35); background:transparent; color:#fff; font:inherit; font-size:.85rem; font-weight:700; cursor:pointer; white-space:nowrap; }
+.trilha-top:focus-visible { outline:3px solid #ffe27a; outline-offset:2px; }
+@media (max-width: 760px) { .trilha-top { order:0; margin-left:auto; } .trilha-top + .menu-toggle { margin-left:8px; } }
+@media (max-width: 480px) { .trilha-head { align-items:flex-start; } .trilha-btn { padding:0 14px; } .trilha-top span:last-child { display:none; } }
+@media print { .trilha, .trilha-top { display:none; } }

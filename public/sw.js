@@ -120,6 +120,9 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(fetch(req).catch(() => caches.match(OFFLINE_URL)));
     return;
   }
+  // Música e PDF: direto da rede. São grandes, o tocador pede por partes (Range/206, que o cache não guarda)
+  // e não precisam funcionar sem internet.
+  if (url.origin === self.location.origin && /^\/static\/(audio|docs)\//.test(url.pathname)) return;
   if (isStatic(url) || isFont(url)) {
     event.respondWith(caches.open(STATIC).then(async (cache) => {
       const hit = await cache.match(req);
