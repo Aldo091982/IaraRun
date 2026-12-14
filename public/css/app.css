@@ -778,15 +778,32 @@ body::after { right:0; background:
 
 /* Crédito do desenvolvedor no rodapé */
 .footer-credit { margin-top:10px; font-size:.85rem; opacity:.85; }
-/* Convite de patrocínio no rodapé (abre o WhatsApp com a mensagem pronta) */
-.footer a.sponsor-cta { display:flex; align-items:center; flex-wrap:wrap; gap:12px 16px; margin:0 0 24px; padding:16px 18px; border-radius:14px; background:rgba(255,255,255,.06); border:1px solid rgba(255,255,255,.16); color:#fff; text-decoration:none; }
-.footer a.sponsor-cta:hover, .footer a.sponsor-cta:focus-visible { background:rgba(255,255,255,.1); border-color:#25d366; }
-.sponsor-cta-icon { flex:none; width:52px; height:52px; border-radius:50%; background:#25d366; color:#fff; display:grid; place-items:center; }
-.sponsor-cta-text { flex:1 1 240px; display:flex; flex-direction:column; gap:2px; }
-.sponsor-cta-text strong { font-size:1.15rem; color:#fff; }
-.sponsor-cta-text span { color:#e4d6e6; }
-.sponsor-cta-btn { flex:none; display:inline-flex; align-items:center; justify-content:center; min-height:44px; padding:0 20px; border-radius:999px; background:#25d366; color:#0b0b0b; font-weight:800; }
-@media (max-width:560px) { .sponsor-cta-btn { flex:1 1 100%; } }
+/* Convite de patrocínio no rodapé: painel tucupi com um número de peito cujo espaço do patrocinador está vazio.
+   O painel inteiro abre o WhatsApp (o ::after do botão cobre o painel). */
+.patrocinio { position:relative; display:grid; grid-template-columns:auto 1fr auto; align-items:center; gap:16px 32px; margin:0 0 28px; padding:24px 32px 24px 36px; border-radius:18px; background:#f2b705; color:#2a0f33; }
+.patrocinio-bib { width:150px; aspect-ratio:4/3; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; padding:18px 16px 12px; border-radius:6px; transform:rotate(-5deg); box-shadow:5px 6px 0 #b88a00;
+  background:radial-gradient(circle at 10px 10px, #f2b705 3.5px, transparent 4px), radial-gradient(circle at calc(100% - 10px) 10px, #f2b705 3.5px, transparent 4px),
+    radial-gradient(circle at 10px calc(100% - 10px), #f2b705 3.5px, transparent 4px), radial-gradient(circle at calc(100% - 10px) calc(100% - 10px), #f2b705 3.5px, transparent 4px), #fff; }
+.patrocinio-bib-slot { align-self:stretch; padding:4px; border:2px dashed #8a6b8f; border-radius:4px; font-size:.7rem; font-weight:700; line-height:1.2; text-align:center; color:#5b3a63; }
+.patrocinio-bib-num { font-size:2.7rem; font-weight:900; font-style:italic; line-height:.9; letter-spacing:-.04em; color:#2a0f33; }
+.patrocinio-title { margin:0 0 6px; font-size:1.5rem; line-height:1.15; color:#2a0f33; }
+.patrocinio-text p { margin:0; max-width:48ch; font-size:1rem; line-height:1.5; color:#3d1f45; }
+.patrocinio-acao { display:flex; flex-direction:column; align-items:center; gap:8px; }
+.footer a.patrocinio-btn { display:inline-flex; align-items:center; justify-content:center; gap:10px; min-height:54px; padding:0 24px 0 18px; border-radius:999px; background:#2a0f33; color:#fff; font-weight:800; font-size:1.02rem; text-decoration:none; white-space:nowrap; }
+.footer a.patrocinio-btn::after { content:""; position:absolute; inset:0; border-radius:18px; }
+.patrocinio:hover .patrocinio-btn { background:#4a1d4f; }
+.footer a.patrocinio-btn:focus-visible { outline:3px solid #2a0f33; outline-offset:3px; box-shadow:none; }
+.patrocinio-btn-ico { display:grid; color:#25d366; } .patrocinio-btn-ico svg { width:24px; height:24px; }
+.patrocinio-nota { margin:0; font-size:.85rem; color:#3d1f45; }
+@media (max-width:900px) { .patrocinio { grid-template-columns:auto 1fr; padding:22px 24px; } .patrocinio-acao { grid-column:2; align-items:flex-start; } }
+@media (max-width:560px) {
+  .patrocinio { gap:14px 18px; padding:20px 18px 18px; }
+  .patrocinio-bib { width:100px; gap:5px; padding:13px 10px 8px; box-shadow:4px 4px 0 #b88a00; }
+  .patrocinio-bib-slot { font-size:.56rem; padding:3px 2px; } .patrocinio-bib-num { font-size:1.75rem; }
+  .patrocinio-title { font-size:1.2rem; margin:0; }
+  .patrocinio-text { display:contents; } .patrocinio-text p { grid-column:1 / -1; }
+  .patrocinio-acao { grid-column:1 / -1; align-items:stretch; } .patrocinio-nota { text-align:center; }
+}
 
 /* Cadastro gratuito e tipos de inscrição */
 .free-band { margin:8px 0 34px; background:var(--surface); border-radius:6px; box-shadow:var(--shadow); border-left:6px solid var(--accent); overflow:hidden; }
@@ -1127,6 +1144,9 @@ html.scanner-open, html.scanner-open body { overflow:hidden; }
 .trilha-top { order:2; margin-left:4px; display:inline-flex; align-items:center; gap:6px; min-height:40px; padding:0 12px; border-radius:999px; border:1px solid rgba(255,255,255,.35); background:transparent; color:#fff; font:inherit; font-size:.85rem; font-weight:700; cursor:pointer; white-space:nowrap; }
 .trilha-top:focus-visible { outline:3px solid #ffe27a; outline-offset:2px; }
 @media (max-width: 760px) { .trilha-top { order:0; margin-left:auto; } .trilha-top + .menu-toggle { margin-left:8px; } }
+/* Tablet (iPad em pé): menu completo + botão da música não cabiam numa linha; o botão fica só com o ícone (o nome
+   continua no aria-label) e o menu aperta um pouco o espaçamento. */
+@media (min-width: 761px) and (max-width: 959px) { .trilha-top span:last-child { display:none; } .topbar-in { gap:12px; } .topbar .nav { gap:10px; } .topbar .nav a { letter-spacing:0; } }
 @media (max-width: 480px) { .trilha-head { align-items:flex-start; } .trilha-btn { padding:0 14px; } .trilha-top span:last-child { display:none; } }
 @media print { .trilha, .trilha-top { display:none; } }
 /* Faixa "Toque aqui para ouvir a trilha oficial": aparece quando o navegador bloqueia o som até o primeiro toque

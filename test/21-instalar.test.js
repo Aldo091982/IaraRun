@@ -48,9 +48,12 @@ test('favicon: símbolo da Iara sem fundo, com versão para abas claras e escura
 
 test('rodapé convida para patrocínio pelo WhatsApp, com a mensagem já escrita', async () => {
   const r = await new h.Client().get('/eventos');
-  const m = r.text.match(/<a class="sponsor-cta" href="([^"]+)" target="_blank" rel="noopener">/);
-  assert.ok(m, 'convite de patrocínio no rodapé');
-  assert.match(r.text, /Quer ser um patrocinador\?/);
+  assert.match(r.text, /<section class="patrocinio" aria-labelledby="patrocinio-titulo">/, 'convite de patrocínio no rodapé');
+  assert.match(r.text, /id="patrocinio-titulo">Quer ver sua marca na largada\?<\/h2>/);
+  const m = r.text.match(/<a class="patrocinio-btn" href="([^"]+)" target="_blank" rel="noopener">/);
+  assert.ok(m, 'um único link: o botão do WhatsApp');
+  assert.equal((r.text.match(/class="patrocinio-btn"/g) || []).length, 1);
+  assert.match(r.text, /Chamar no WhatsApp<\/a><p class="patrocinio-nota">Abre o WhatsApp com a mensagem pronta\.<\/p>/);
   const url = new URL(m[1].replaceAll('&amp;', '&'));
   assert.equal(url.origin + url.pathname, 'https://wa.me/559186405964');
   assert.match(url.searchParams.get('text'), /quero ser patrocinador/);
