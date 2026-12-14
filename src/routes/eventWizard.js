@@ -123,6 +123,13 @@ async function stepForm(req, ev, step, extra = {}) {
   const mods = ev ? await db.all('SELECT * FROM modalities WHERE event_id=? ORDER BY sort,id', ev.id) : [];
   const modOpts = [['', 'Todas as modalidades'], ...mods.map((m) => [m.id, m.name])];
   const sub = (type, inner) => html`<form method="post" action="/organizador/eventos/${ev.id}/itens/${type}" class="subform card">${csrf(req)}${inner}<button class="btn btn-sm">Adicionar</button></form>`;
+  // Edição: ?editar=<tipo>:<id> troca o formulário de adicionar pelo do item, já preenchido
+  const em = /^([a-z]+):(\d+)$/.exec(String(req.query?.editar || ''));
+  const pick = (type, list) => (em && em[1] === type ? list.find((x) => String(x.id) === em[2]) || null : null);
+  const editHref = (type) => (x) => `/organizador/eventos/${ev.id}/editar?etapa=${step}&editar=${type}:${x.id}#editar-${type}`;
+  const formFor = (type, item, inner, { title, note } = {}) => (item ? html`<form method="post" action="/organizador/eventos/${ev.id}/itens/${type}/${item.id}/editar" class="subform card" id="editar-${type}">${csrf(req)}<h3>${title}</h3>${note || ''}${inner}<button class="btn btn-sm">Salvar alterações</button> <a class="btn btn-ghost btn-sm" href="/organizador/eventos/${ev.id}/editar?etapa=${step}">Cancelar</a></form>` : sub(type, inner));
+  const noteBox = (msg) => html`<p class="alert alert-info" role="note">${msg}</p>`;
+  const off = (x) => (Number(x.active) === 0 ? html` <small class="muted">(desativado)</small>` : '');
   switch (step) {
     case 1: return html`<form method="post" action="${action}" novalidate ${ev ? raw('enctype="multipart/form-data"') : ''}>${csrf(req)}
       ${field('name', 'Nome do evento', { value: v.name, required: true })}
@@ -148,23 +155,26 @@ async function stepForm(req, ev, step, extra = {}) {
       <div class="row">${field('city', 'Cidade', { value: v.city, required: true, attrs: 'data-fill="city"' })}${field('state', 'UF', { value: v.state, required: true, attrs: 'data-fill="state"', options: [['', '—'], ...UF] })}</div>
       ${venuePicker(ev)}
       ${field('route_info', 'Descrição do percurso', { type: 'textarea', value: v.route_info })}${field('route_url', 'Link do mapa do percurso geral (opcional)', { type: 'url', value: v.route_url, hint: 'Para o percurso de cada distância (arquivo GPX ou link), use "Percurso de cada modalidade", mais abaixo.' })}${nav}</form>
-      <h2>Modalidades e distâncias</h2>${itemsTable(req, ev, 'modality', ['Nome', 'Distância', 'Vagas', 'Largada', 'Percurso'], mods.map((m) => ({ id: m.id, cells: [m.name, m.distance_km ? `${m.distance_km} km` : '—', m.capacity ?? 'Sem limite', m.start_time || '—', routeCell(m)] })))}
-      ${sub('modality', html`<div class="row">${field('name', 'Nome (ex.: 5 km)', { required: true, id: 'm-name' })}${field('distance_km', 'Distância (km)', { type: 'number', attrs: 'step="0.001" min="0"', id: 'm-dist' })}${field('capacity', 'Vagas', { type: 'number', attrs: 'min="1"', id: 'm-cap' })}${field('start_time', 'Horário de largada', { type: 'time', id: 'm-time' })}</div>`)}
+      <h2>Modalidades e distâncias</h2>${itemsTable(req, ev, 'modality', ['Nome', 'Distância', 'Vagas', 'Largada', 'Percurso'], mods.map((m) => ({ id: m.id, label: `modalidade ${m.name}`, cells: [m.name, m.distance_km ? `${m.distance_km} km` : '—', m.capacity ?? 'Sem limite', m.start_time || '—', routeCell(m)] })), { editHref: editHref('modality') })}
+      ${await (async () => { const ed = pick('modality', mods); const x = ed || {}; const used = ed ? await counts.modality(ed.id) : 0;
+        return formFor('modality', ed, html`<div class="row">${field('name', 'Nome (ex.: 5 km)', { required: true, id: 'm-name', value: x.name })}${field('distance_km', 'Distância (km)', { type: 'number', attrs: 'step="0.001" min="0"', id: 'm-dist', value: x.distance_km ?? '' })}${field('capacity', 'Vagas', { type: 'number', attrs: `min="${Math.max(1, used)}"`, id: 'm-cap', value: x.capacity ?? '' })}${field('start_time', 'Horário de largada', { type: 'time', id: 'm-time', value: x.start_time })}</div>`,
+          { title: `Editar modalidade: ${x.name}`, note: used ? noteBox(`Esta modalidade tem ${used} inscrições reservadas ou confirmadas: as vagas não podem ficar abaixo disso. Nome, distância e horário novos aparecem também para quem já se inscreveu.`) : '' }); })()}
       ${routeForms(req, ev, mods, rmap)}`;
     }
     case 3: {
       const cats = await db.all('SELECT c.*, m.name mn FROM categories c LEFT JOIN modalities m ON m.id=c.modality_id WHERE c.event_id=?', ev.id);
       return html`${tip('A categoria de cada atleta é atribuída automaticamente pela idade na data da prova e pelo sexo informado. Crie ao menos "Geral".')}
-      ${itemsTable(req, ev, 'category', ['Categoria', 'Modalidade', 'Sexo', 'Idade'], cats.map((c) => ({ id: c.id, cells: [c.name, c.mn || 'Todas', { any: 'Todos', M: 'Masculino', F: 'Feminino' }[c.gender], `${c.min_age ?? '—'} a ${c.max_age ?? '—'}` ] })))}
-      ${sub('category', html`<div class="row">${field('name', 'Nome', { required: true, id: 'c-name' })}${field('modality_id', 'Modalidade', { options: modOpts, id: 'c-mod' })}${field('gender', 'Sexo', { options: [['any', 'Todos'], ['M', 'Masculino'], ['F', 'Feminino']], id: 'c-g' })}${field('min_age', 'Idade mín.', { type: 'number', id: 'c-min' })}${field('max_age', 'Idade máx.', { type: 'number', id: 'c-max' })}</div>`)}
+      ${itemsTable(req, ev, 'category', ['Categoria', 'Modalidade', 'Sexo', 'Idade'], cats.map((c) => ({ id: c.id, label: `categoria ${c.name}`, cells: [c.name, c.mn || 'Todas', { any: 'Todos', M: 'Masculino', F: 'Feminino' }[c.gender], `${c.min_age ?? '—'} a ${c.max_age ?? '—'}` ] })), { editHref: editHref('category') })}
+      ${await (async () => { const ed = pick('category', cats); const x = ed || {}; const used = ed ? !!await db.one('SELECT 1 FROM registrations WHERE category_id=?', ed.id) : false;
+        return formFor('category', ed, html`<div class="row">${field('name', 'Nome', { required: true, id: 'c-name', value: x.name })}${field('modality_id', 'Modalidade', { options: modOpts, id: 'c-mod', value: x.modality_id ?? '', attrs: used ? 'disabled' : '' })}${field('gender', 'Sexo', { options: [['any', 'Todos'], ['M', 'Masculino'], ['F', 'Feminino']], id: 'c-g', value: x.gender })}${field('min_age', 'Idade mín.', { type: 'number', id: 'c-min', value: x.min_age ?? '' })}${field('max_age', 'Idade máx.', { type: 'number', id: 'c-max', value: x.max_age ?? '' })}</div>`,
+          { title: `Editar categoria: ${x.name}`, note: used ? noteBox('Esta categoria já tem inscrições: a modalidade não pode ser trocada. O nome novo aparece para todos; sexo e faixa de idade novos valem para as próximas inscrições (quem já se inscreveu continua nesta categoria).') : '' }); })()}
       <form method="post" action="/organizador/eventos/${ev.id}/itens/category-preset" class="inline">${csrf(req)}<button class="btn btn-ghost btn-sm">Gerar faixas etárias padrão (M/F, a cada 10 anos)</button></form>
       <form method="post" action="${action}">${csrf(req)}<h2>Critérios de classificação</h2>${field('ranking_basis', 'Classificação por', { value: v.ranking_basis, options: [['net', 'Tempo líquido (chip) — desempate pelo bruto'], ['gun', 'Tempo bruto (tiro) — desempate pelo líquido']] })}
       ${field('review_days', 'Prazo para atletas solicitarem revisão de resultado (dias)', { type: 'number', value: v.review_days, attrs: 'min="0" max="60"' })}${nav}</form>`;
     }
     case 4: {
       const lots = await db.all('SELECT l.*, m.name mn FROM lots l LEFT JOIN modalities m ON m.id=l.modality_id WHERE l.event_id=? ORDER BY sort,id', ev.id);
-      // ?editar=<id>: o formulário abaixo da tabela vem preenchido com o lote e salva as alterações
-      const ed = req.query.editar ? lots.find((l) => String(l.id) === String(req.query.editar)) : null;
+      const ed = pick('lot', lots);
       const active = ed ? await counts.lot(ed.id) : 0; // inscrições reservadas ou confirmadas no lote
       const lockMod = ed ? !!await db.one('SELECT 1 FROM registrations WHERE lot_id=?', ed.id) : false;
       const l = ed || {}; const kind = ed ? lotsLib.kindOf(ed) : undefined;
@@ -172,23 +182,26 @@ async function stepForm(req, ev, step, extra = {}) {
         <div class="row"><div data-lot-show="paid">${field('price', 'Preço (R$)', { attrs: 'inputmode="decimal"', id: 'l-price', placeholder: '0,00', value: kind === 'paid' ? centsToInput(l.price_cents) : '', hint: 'Só para inscrição paga. Gratuita e doação não têm cobrança.' })}</div><div data-lot-show="donation">${field('donation_item', 'Item da doação', { id: 'l-donation', placeholder: lotsLib.DONATION_EXAMPLE, attrs: 'maxlength="120"', value: l.donation_item, hint: 'Obrigatório na doação. Aparece na página do evento, na inscrição, no ingresso e na lista de inscritos. A pessoa entrega o item na retirada do kit.' })}</div></div>
         <div class="row">${field('starts_local', `Início (${tzLabel(ev.timezone)})`, { type: 'datetime-local', id: 'l-start', value: utcToZonedInput(l.starts_utc, ev.timezone) })}${field('ends_local', `Fim (${tzLabel(ev.timezone)})`, { type: 'datetime-local', id: 'l-end', value: utcToZonedInput(l.ends_utc, ev.timezone) })}${field('quantity', 'Quantidade', { type: 'number', attrs: `min="${Math.max(1, active)}"`, id: 'l-qty', value: l.quantity ?? '' })}</div>`;
       return html`${tip('Os lotes viram automaticamente pelo período ou quando a quantidade esgota, na ordem abaixo. Cada lote pode ser pago, gratuito ou por doação de alimento (a pessoa entrega o item na retirada do kit; não há cobrança nem comissão).')}
-      ${itemsTable(req, ev, 'lot', ['Ordem', 'Lote', 'Modalidade', 'Tipo', 'Preço', 'Início', 'Fim', 'Quantidade'], lots.map((x) => ({ id: x.id, label: `lote ${x.name}`, cells: [String(x.sort), x.name, x.mn || 'Todas', lotsLib.KINDS[lotsLib.kindOf(x)], lotsLib.priceLabel(x), fmtDateTime(x.starts_utc, ev.timezone), fmtDateTime(x.ends_utc, ev.timezone), x.quantity ?? 'Sem limite'] })), { editHref: (x) => `/organizador/eventos/${ev.id}/editar?etapa=4&editar=${x.id}#editar-lote` })}
-      ${ed ? html`<form method="post" action="/organizador/eventos/${ev.id}/itens/lot/${ed.id}/editar" class="subform card" id="editar-lote">${csrf(req)}<h3>Editar lote: ${ed.name}</h3>
-        ${lockMod ? html`<p class="alert alert-info" role="note">Este lote já tem inscrições: a modalidade não pode ser trocada${active ? ` e a quantidade não pode ficar abaixo de ${active} (inscrições reservadas ou confirmadas)` : ''}. Quem já se inscreveu mantém o valor (ou a doação) da própria inscrição; as mudanças valem para as próximas inscrições.</p>` : ''}
-        ${lotFields}<button class="btn btn-sm">Salvar alterações</button> <a class="btn btn-ghost btn-sm" href="/organizador/eventos/${ev.id}/editar?etapa=4">Cancelar</a></form>` : sub('lot', lotFields)}
+      ${itemsTable(req, ev, 'lot', ['Ordem', 'Lote', 'Modalidade', 'Tipo', 'Preço', 'Início', 'Fim', 'Quantidade'], lots.map((x) => ({ id: x.id, label: `lote ${x.name}`, cells: [String(x.sort), x.name, x.mn || 'Todas', lotsLib.KINDS[lotsLib.kindOf(x)], lotsLib.priceLabel(x), fmtDateTime(x.starts_utc, ev.timezone), fmtDateTime(x.ends_utc, ev.timezone), x.quantity ?? 'Sem limite'] })), { editHref: editHref('lot') })}
+      ${formFor('lot', ed, lotFields, { title: `Editar lote: ${l.name}`, note: lockMod ? noteBox(`Este lote já tem inscrições: a modalidade não pode ser trocada${active ? ` e a quantidade não pode ficar abaixo de ${active} (inscrições reservadas ou confirmadas)` : ''}. Quem já se inscreveu mantém o valor (ou a doação) da própria inscrição; as mudanças valem para as próximas inscrições.`) : '' })}
       <form method="post" action="${action}">${csrf(req)}${nav}</form>`;
     }
     case 5: {
       const kits = await db.all('SELECT * FROM kits WHERE event_id=?', ev.id);
       const prods = await db.all('SELECT * FROM products WHERE event_id=?', ev.id);
-      return html`<h2>Kits</h2>${itemsTable(req, ev, 'kit', ['Kit', 'Adicional', 'Camisetas (estoque por tamanho)', 'Itens (estoque)'], await Promise.all(kits.map(async (k) => ({ id: k.id, cells: [k.name, k.extra_price_cents ? brl(k.extra_price_cents) : 'Incluso', k.has_shirt ? (await db.all('SELECT * FROM kit_sizes WHERE kit_id=?', k.id)).map((s) => `${s.size}: ${s.stock}`).join(' · ') : 'Sem camiseta', (await db.all('SELECT * FROM kit_items WHERE kit_id=? ORDER BY sort, id', k.id)).map((x) => `${x.name}: ${x.stock ?? 'sem controle'}`).join(' · ') || '—'] }))))}
-      ${sub('kit', html`<div class="row">${field('name', 'Nome do kit', { required: true, id: 'k-name' })}${field('extra_price', 'Valor adicional (R$)', { id: 'k-price', placeholder: '0,00' })}</div>${field('description', 'Descrição do kit', { id: 'k-desc' })}${field('sizes', 'Tamanhos da camiseta e estoque', { id: 'k-sizes', placeholder: 'PP:20, P:80, M:120, G:100, GG:40', hint: 'Deixe vazio para kit sem camiseta.' })}
+      const edK = pick('kit', kits); const edP = pick('product', prods);
+      const edPv = edP ? await db.all('SELECT * FROM product_variants WHERE product_id=? ORDER BY id', edP.id) : [];
+      const edPsold = edP ? Number((await db.one("SELECT COALESCE(SUM(i.qty),0) n FROM order_items i JOIN product_variants v ON v.id=i.variant_id WHERE v.product_id=? AND i.status IN ('reserved','paid')", edP.id)).n) : 0;
+      return html`<h2>Kits</h2>${itemsTable(req, ev, 'kit', ['Kit', 'Adicional', 'Camisetas (estoque por tamanho)', 'Itens (estoque)'], await Promise.all(kits.map(async (k) => ({ id: k.id, label: `kit ${k.name}`, cells: [k.name, k.extra_price_cents ? brl(k.extra_price_cents) : 'Incluso', k.has_shirt ? (await db.all('SELECT * FROM kit_sizes WHERE kit_id=?', k.id)).map((s) => `${s.size}: ${s.stock}`).join(' · ') : 'Sem camiseta', (await db.all('SELECT * FROM kit_items WHERE kit_id=? ORDER BY sort, id', k.id)).map((x) => `${x.name}: ${x.stock ?? 'sem controle'}`).join(' · ') || '—'] }))), { editHref: editHref('kit') })}
+      ${edK ? formFor('kit', edK, html`<div class="row">${field('name', 'Nome do kit', { required: true, id: 'k-name', value: edK.name })}${field('extra_price', 'Valor adicional (R$)', { id: 'k-price', placeholder: '0,00', value: Number(edK.extra_price_cents) ? centsToInput(edK.extra_price_cents) : '' })}</div>${field('description', 'Descrição do kit', { id: 'k-desc', value: edK.description })}`,
+        { title: `Editar kit: ${edK.name}`, note: noteBox(html`Camisetas e itens do kit (com estoque) são ajustados na página <a href="/organizador/eventos/${ev.id}/estoque">Estoque do kit</a>, que guarda o histórico das movimentações. Um valor adicional novo vale para as próximas inscrições.`) }) : sub('kit', html`<div class="row">${field('name', 'Nome do kit', { required: true, id: 'k-name' })}${field('extra_price', 'Valor adicional (R$)', { id: 'k-price', placeholder: '0,00' })}</div>${field('description', 'Descrição do kit', { id: 'k-desc' })}${field('sizes', 'Tamanhos da camiseta e estoque', { id: 'k-sizes', placeholder: 'PP:20, P:80, M:120, G:100, GG:40', hint: 'Deixe vazio para kit sem camiseta.' })}
       ${field('items', 'Itens do kit e quantidade em estoque', { id: 'k-items', placeholder: 'Boné:300, Medalha de participação:500, Número de peito', hint: 'Formato Nome:quantidade separado por vírgula. Sem quantidade = sem controle de estoque. Quando um item acaba, o kit fica esgotado.' })}
       <fieldset class="kit-suggest"><legend>Itens comuns (marque para incluir sem controle de estoque)</legend>${kitStock.SUGGESTED_ITEMS.map((n, i) => field(`item_s${i}`, n, { type: 'checkbox', id: `k-s${i}` }))}</fieldset>
       <p class="hint">Tênis não faz parte do kit. Ajuste quantidades depois na aba Estoque do kit.</p>`)}
       <h2>Produtos extras</h2>${tip('Acessórios e camisetas adicionais vendidos no carrinho ou depois da inscrição. Comprar um produto não gera nova inscrição.')}
-      ${itemsTable(req, ev, 'product', ['Produto', 'Preço', 'Variações (estoque)'], await Promise.all(prods.map(async (p) => ({ id: p.id, cells: [p.name, brl(p.price_cents), (await db.all('SELECT * FROM product_variants WHERE product_id=?', p.id)).map((x) => `${x.label}: ${x.stock}`).join(' · ')] }))))}
-      ${sub('product', html`<div class="row">${field('name', 'Produto', { required: true, id: 'p-name' })}${field('price', 'Preço (R$)', { required: true, id: 'p-price' })}${field('variants', 'Variações e estoque', { required: true, id: 'p-var', placeholder: 'Único:50  ou  P:10, M:20' })}</div>`)}
+      ${itemsTable(req, ev, 'product', ['Produto', 'Preço', 'Variações (estoque)'], await Promise.all(prods.map(async (p) => ({ id: p.id, label: `produto ${p.name}`, cells: [html`${p.name}${off(p)}`, brl(p.price_cents), (await db.all('SELECT * FROM product_variants WHERE product_id=? ORDER BY id', p.id)).map((x) => `${x.label}: ${x.stock}`).join(' · ')] }))), { editHref: editHref('product') })}
+      ${formFor('product', edP, html`<div class="row">${field('name', 'Produto', { required: true, id: 'p-name', value: edP?.name })}${field('price', 'Preço (R$)', { required: true, id: 'p-price', value: edP ? centsToInput(edP.price_cents) : '' })}${field('variants', 'Variações e estoque', { required: true, id: 'p-var', placeholder: 'Único:50  ou  P:10, M:20', value: edPv.map((x) => `${x.label}:${x.stock}`).join(', ') })}</div>`,
+        { title: `Editar produto: ${edP?.name}`, note: noteBox(`O estoque é o total de cada variação, contando o que já foi vendido${edPsold ? ` (${edPsold} unidade(s) reservada(s) ou vendida(s) até agora)` : ''}. Uma variação já vendida não pode sair da lista. Pedidos já feitos mantêm o preço pago.`) })}
       <form method="post" action="${action}">${csrf(req)}${nav}</form>`;
     }
     case 6: {
@@ -204,8 +217,10 @@ async function stepForm(req, ev, step, extra = {}) {
       <p class="muted">${ai.featureReady('content') && req.org.status === 'active' ? 'Usa inteligência artificial (configurada pela administração da plataforma): o texto do regulamento é enviado ao provedor de IA para gerar as sugestões.' : ai.featureReady('content') ? 'Sem inteligência artificial por enquanto (ela fica disponível depois que a plataforma verificar e ativar a sua organização): seleciona trechos do próprio regulamento por palavras-chave.' : 'Sem inteligência artificial: seleciona trechos do próprio regulamento por palavras-chave.'}</p>
       <form method="post" action="/organizador/eventos/${ev.id}/assistente" ${ai.featureReady('content') && req.org.status === 'active' ? raw('data-busy="Gerando com IA… pode levar até 2 minutos. Não feche a página."') : ''}>${csrf(req)}<button class="btn btn-ghost btn-sm" ${v.regulation ? '' : 'disabled'}>Sugerir textos a partir do regulamento</button>${ai.featureReady('content') && req.org.status === 'active' ? html`<p class="hint busy-hint" data-busy-status aria-live="polite">Pode levar até 2 minutos.</p>` : ''}</form>${extra.ai || ''}</section>
       <h2>Questionário personalizado</h2>${tip('Pergunte apenas o necessário e informe a finalidade. As respostas ficam restritas à equipe autorizada.')}
-      ${itemsTable(req, ev, 'question', ['Pergunta', 'Finalidade', 'Tipo', 'Modalidade', 'Obrigatória'], qs.map((q) => ({ id: q.id, cells: [q.label, q.purpose || '—', { text: 'Texto', select: `Seleção (${json(q.options, []).join(', ')})`, checkbox: 'Confirmação' }[q.type], q.mn || 'Todas', q.required ? 'Sim' : 'Não'] })))}
-      ${sub('question', html`<div class="row">${field('label', 'Pergunta', { required: true, id: 'q-l' })}${field('purpose', 'Finalidade (exibida ao atleta)', { required: true, id: 'q-p' })}</div><div class="row">${field('type', 'Tipo', { options: [['text', 'Texto'], ['select', 'Seleção'], ['checkbox', 'Confirmação (sim)']], id: 'q-t' })}${field('options', 'Opções (seleção, separadas por vírgula)', { id: 'q-o' })}${field('modality_id', 'Modalidade', { options: modOpts, id: 'q-m' })}</div>${field('required', 'Obrigatória', { type: 'checkbox', id: 'q-r' })}`)}`;
+      ${itemsTable(req, ev, 'question', ['Pergunta', 'Finalidade', 'Tipo', 'Modalidade', 'Obrigatória'], qs.map((q) => ({ id: q.id, label: `pergunta ${q.label}`, cells: [q.label, q.purpose || '—', { text: 'Texto', select: `Seleção (${json(q.options, []).join(', ')})`, checkbox: 'Confirmação' }[q.type], q.mn || 'Todas', q.required ? 'Sim' : 'Não'] })), { editHref: editHref('question') })}
+      ${(() => { const ed = pick('question', qs); const x = ed || {};
+        return formFor('question', ed, html`<div class="row">${field('label', 'Pergunta', { required: true, id: 'q-l', value: x.label })}${field('purpose', 'Finalidade (exibida ao atleta)', { required: true, id: 'q-p', value: x.purpose })}</div><div class="row">${field('type', 'Tipo', { options: [['text', 'Texto'], ['select', 'Seleção'], ['checkbox', 'Confirmação (sim)']], id: 'q-t', value: x.type })}${field('options', 'Opções (seleção, separadas por vírgula)', { id: 'q-o', value: ed ? json(x.options, []).join(', ') : '' })}${field('modality_id', 'Modalidade', { options: modOpts, id: 'q-m', value: x.modality_id ?? '' })}</div>${field('required', 'Obrigatória', { type: 'checkbox', id: 'q-r', value: Number(x.required) === 1 })}`,
+          { title: 'Editar pergunta', note: noteBox('Respostas já dadas ficam guardadas com o texto da pergunta de quando foram respondidas. A pergunta editada vale para as próximas inscrições.') }); })()}`;
     }
     case 7: {
       const pts = await db.all('SELECT * FROM pickup_points WHERE event_id=?', ev.id);
@@ -215,7 +230,7 @@ async function stepForm(req, ev, step, extra = {}) {
       ${kitConfirmField(v)}
       <div class="row">${field('support_email', 'E-mail de atendimento do evento', { type: 'email', value: v.support_email, required: true })}${field('support_phone', 'Telefone de atendimento do evento', { value: v.support_phone, required: true })}</div>
       ${field('faq_text', 'Perguntas frequentes (opcional)', { type: 'textarea', rows: 8, value: aiAssist.formatFaq(aiAssist.faqOf(v)), placeholder: 'P: Qual a idade mínima?\nR: 16 anos, com autorização do responsável.\n\nP: Posso retirar o kit de outra pessoa?\nR: Sim, com o documento do atleta.', hint: `Aparecem na página do evento e ajudam o atendente virtual. Comece a pergunta com "P:" e a resposta com "R:"; separe cada par com uma linha em branco. Até ${aiAssist.FAQ_MAX} perguntas. Para apagar, remova o par.` })}${nav}</form>
-      <h2>Pontos de retirada</h2>${itemsTable(req, ev, 'point', ['Ponto'], pts.map((p) => ({ id: p.id, cells: [p.name] })))}${sub('point', field('name', 'Nome do ponto (ex.: Loja Centro — Balcão 1)', { required: true, id: 'pt-n' }))}`;
+      <h2>Pontos de retirada</h2>${itemsTable(req, ev, 'point', ['Ponto'], pts.map((p) => ({ id: p.id, label: `ponto ${p.name}`, cells: [p.name] })), { editHref: editHref('point') })}${(() => { const ed = pick('point', pts); return formFor('point', ed, field('name', 'Nome do ponto (ex.: Loja Centro — Balcão 1)', { required: true, id: 'pt-n', value: ed?.name }), { title: `Editar ponto: ${ed?.name}` }); })()}`;
     }
     case 8: {
       const cps = await db.all('SELECT * FROM coupons WHERE event_id=?', ev.id);
@@ -226,8 +241,10 @@ async function stepForm(req, ev, step, extra = {}) {
       ${field('fee_payer', 'Quem assume a taxa de serviço?', { value: v.fee_payer, options: [['athlete', 'Atleta (acrescida no pagamento)'], ['organizer', 'Organização (descontada do repasse)']] })}
       ${field('reservation_minutes', 'Tempo de reserva da vaga durante o pagamento (minutos)', { type: 'number', value: v.reservation_minutes, attrs: 'min="5" max="120"' })}
       ${field('allow_duplicate', 'Permitir mais de uma inscrição por CPF neste evento', { type: 'checkbox', value: v.allow_duplicate })}${nav}</form>
-      <h2>Cupons e condições para grupos</h2>${itemsTable(req, ev, 'coupon', ['Código', 'Desconto', 'Mín. no pedido', 'Limite de usos'], cps.map((c) => ({ id: c.id, cells: [c.code, c.percent_off ? `${c.percent_off}%` : brl(c.amount_off_cents), String(c.min_group), c.max_uses ?? 'Sem limite'] })))}
-      ${sub('coupon', html`<div class="row">${field('code', 'Código', { required: true, id: 'cp-c' })}${field('percent_off', 'Desconto %', { type: 'number', attrs: 'min="1" max="100"', id: 'cp-p' })}${field('amount_off', 'ou valor (R$)', { id: 'cp-a' })}${field('min_group', 'Mínimo de inscrições no pedido (grupos)', { type: 'number', value: 1, id: 'cp-g' })}${field('max_uses', 'Limite de usos', { type: 'number', id: 'cp-m' })}</div>`)}`;
+      <h2>Cupons e condições para grupos</h2>${itemsTable(req, ev, 'coupon', ['Código', 'Desconto', 'Mín. no pedido', 'Limite de usos'], cps.map((c) => ({ id: c.id, label: `cupom ${c.code}`, cells: [html`${c.code}${off(c)}`, c.percent_off ? `${c.percent_off}%` : brl(c.amount_off_cents), String(c.min_group), c.max_uses ?? 'Sem limite'] })), { editHref: editHref('coupon') })}
+      ${await (async () => { const ed = pick('coupon', cps); const x = ed || {}; const used = ed ? Number((await db.one("SELECT COUNT(*) n FROM orders WHERE coupon_id=? AND status IN ('pending','paid','free')", ed.id)).n) : 0;
+        return formFor('coupon', ed, html`<div class="row">${field('code', 'Código', { required: true, id: 'cp-c', value: x.code })}${field('percent_off', 'Desconto %', { type: 'number', attrs: 'min="1" max="100" step="any"', id: 'cp-p', value: x.percent_off ?? '' })}${field('amount_off', 'ou valor (R$)', { id: 'cp-a', value: x.amount_off_cents ? centsToInput(x.amount_off_cents) : '' })}${field('min_group', 'Mínimo de inscrições no pedido (grupos)', { type: 'number', value: ed ? x.min_group : 1, id: 'cp-g' })}${field('max_uses', 'Limite de usos', { type: 'number', id: 'cp-m', value: x.max_uses ?? '', attrs: used ? `min="${used}"` : '' })}</div>`,
+          { title: `Editar cupom: ${x.code}`, note: used ? noteBox(`Este cupom já foi usado em ${used} pedido(s): o limite de usos não pode ficar abaixo disso. Pedidos já feitos mantêm o desconto aplicado.`) : '' }); })()}`;
     }
     default: {
       const pend = await publishChecklist(ev, req.org);
@@ -427,35 +444,132 @@ r.post('/eventos/:id/itens/:type', async (req, res) => {
   res.redirect(303, `/organizador/eventos/${ev.id}/editar?etapa=${step}`);
 });
 
-// Edição do lote. Cada inscrição guarda o próprio valor e o item da doação (lib/orders), então mudar preço,
-// tipo ou doação vale só para as próximas inscrições. Com inscrições no lote, a modalidade fica travada
-// e a quantidade não pode ficar abaixo das inscrições ativas.
-r.post('/eventos/:id/itens/lot/:itemId/editar', async (req, res) => {
-  const ev = await loadEv(req); const b = req.body; const id = Number(req.params.itemId);
-  const lot = await db.one('SELECT * FROM lots WHERE id=? AND event_id=?', id, ev.id);
-  if (!lot) throw new UserError('Lote não encontrado.', 404);
-  const name = String(b.name || '').trim();
-  if (!name) throw new UserError('Informe o nome do lote.');
-  const s = zonedToUtc(b.starts_local, ev.timezone), e = zonedToUtc(b.ends_local, ev.timezone);
-  if (s && e && e <= s) throw new UserError('O fim do lote deve ser depois do início.');
-  const lk = lotsLib.parseLotForm(b);
-  let modalityId = lot.modality_id ?? null;
-  if (b.modality_id !== undefined) { // campo desabilitado (lote com inscrições) não é enviado: mantém a modalidade
-    const m = await optMod(ev, b.modality_id);
-    if (String(m ?? '') !== String(modalityId ?? '') && await db.one('SELECT 1 FROM registrations WHERE lot_id=?', id)) throw new UserError('Este lote já tem inscrições: a modalidade não pode ser trocada. Para outra modalidade, crie um lote novo.');
-    modalityId = m;
-  }
-  const qty = b.quantity === '' || b.quantity == null ? null : Number(b.quantity);
-  if (qty != null && (!Number.isInteger(qty) || qty < 1)) throw new UserError('Quantidade inválida: use um número inteiro a partir de 1, ou deixe em branco para sem limite.');
-  const active = await counts.lot(id);
-  if (qty != null && qty < active) throw new UserError(`A quantidade não pode ficar abaixo das ${active} inscrições já feitas neste lote.`);
-  const after = { modality_id: modalityId, name, price_cents: lk.price_cents, kind: lk.kind, donation_item: lk.donation_item, starts_utc: s, ends_utc: e, quantity: qty, sort: Number(b.sort) || 0 };
-  await db.run('UPDATE lots SET modality_id=?, name=?, price_cents=?, kind=?, donation_item=?, starts_utc=?, ends_utc=?, quantity=?, sort=? WHERE id=?',
-    after.modality_id, after.name, after.price_cents, after.kind, after.donation_item, after.starts_utc, after.ends_utc, after.quantity, after.sort, id);
-  const before = Object.fromEntries(Object.keys(after).map((k) => [k, lot[k] ?? null]));
-  await audit(req, 'event.item_updated.lot', { orgId: req.org.id, entity: 'event', entityId: ev.id, detail: { id, antes: before, depois: after } });
-  res.flash('success', `Lote "${name}" atualizado.`);
-  res.redirect(303, `/organizador/eventos/${ev.id}/editar?etapa=4`);
+// ---------- Edição dos itens do assistente (botão "Editar" de cada tabela) ----------
+// Inscrições e pedidos guardam o próprio valor, o item da doação e as respostas (com o texto da pergunta),
+// então editar vale para as próximas inscrições. O que já foi usado não pode ficar inconsistente: modalidade
+// travada em lote e categoria com inscrições; vagas, quantidade, estoque e limite de usos não ficam abaixo do usado.
+const EDIT = { modality: ['modalities', 2], category: ['categories', 3], lot: ['lots', 4], kit: ['kits', 5], product: ['products', 5], question: ['questions', 6], point: ['pickup_points', 7], coupon: ['coupons', 8] };
+const reqText = (v, msg, max = 200) => { const t = String(v ?? '').replace(/\s+/g, ' ').trim(); if (!t) throw new UserError(msg); return t.slice(0, max); };
+const optInt = (v, msg, min = 1) => { if (v === '' || v == null) return null; const n = Number(v); if (!Number.isSafeInteger(n) || n < min) throw new UserError(msg); return n; };
+const sameId = (a, b) => String(a ?? '') === String(b ?? '');
+/** Modalidade do formulário. Campo desabilitado (item com inscrições) não é enviado: mantém a atual. */
+async function keptModality(ev, cur, b, usedSql, what) {
+  if (b.modality_id === undefined) return cur.modality_id ?? null;
+  const m = await optMod(ev, b.modality_id);
+  if (!sameId(m, cur.modality_id) && await db.one(usedSql, cur.id)) throw new UserError(`${what} já tem inscrições: a modalidade não pode ser trocada. Para outra modalidade, crie um item novo.`);
+  return m;
+}
+const EDITORS = {
+  async modality(ev, cur, b) {
+    const name = reqText(b.name, 'Informe o nome.', 80);
+    const distance_km = b.distance_km === '' || b.distance_km == null ? null : Number(String(b.distance_km).replace(',', '.'));
+    if (distance_km != null && !(distance_km >= 0)) throw new UserError('Distância inválida.');
+    const capacity = optInt(b.capacity, 'Vagas: use um número inteiro a partir de 1, ou deixe em branco para sem limite.');
+    const used = await counts.modality(cur.id);
+    if (capacity != null && capacity < used) throw new UserError(`As vagas não podem ficar abaixo das ${used} inscrições já feitas nesta modalidade.`);
+    const after = { name, distance_km, capacity, start_time: String(b.start_time || '').trim() || null };
+    await db.run('UPDATE modalities SET name=?, distance_km=?, capacity=?, start_time=? WHERE id=?', after.name, after.distance_km, after.capacity, after.start_time, cur.id);
+    return after;
+  },
+  async category(ev, cur, b) {
+    const name = reqText(b.name, 'Informe o nome.', 80);
+    const min_age = optInt(b.min_age, 'Idade mínima inválida.', 0), max_age = optInt(b.max_age, 'Idade máxima inválida.', 0);
+    if (min_age != null && max_age != null && max_age < min_age) throw new UserError('A idade máxima deve ser maior ou igual à mínima.');
+    const after = { name, modality_id: await keptModality(ev, cur, b, 'SELECT 1 FROM registrations WHERE category_id=?', 'Esta categoria'), gender: ['M', 'F'].includes(b.gender) ? b.gender : 'any', min_age, max_age };
+    await db.run('UPDATE categories SET name=?, modality_id=?, gender=?, min_age=?, max_age=? WHERE id=?', after.name, after.modality_id, after.gender, after.min_age, after.max_age, cur.id);
+    return after;
+  },
+  async lot(ev, cur, b) {
+    const name = reqText(b.name, 'Informe o nome do lote.', 120);
+    const s = zonedToUtc(b.starts_local, ev.timezone), e = zonedToUtc(b.ends_local, ev.timezone);
+    if (s && e && e <= s) throw new UserError('O fim do lote deve ser depois do início.');
+    const lk = lotsLib.parseLotForm(b);
+    const modality_id = await keptModality(ev, cur, b, 'SELECT 1 FROM registrations WHERE lot_id=?', 'Este lote');
+    const quantity = optInt(b.quantity, 'Quantidade inválida: use um número inteiro a partir de 1, ou deixe em branco para sem limite.');
+    const used = await counts.lot(cur.id);
+    if (quantity != null && quantity < used) throw new UserError(`A quantidade não pode ficar abaixo das ${used} inscrições já feitas neste lote.`);
+    const after = { modality_id, name, price_cents: lk.price_cents, kind: lk.kind, donation_item: lk.donation_item, starts_utc: s, ends_utc: e, quantity, sort: Number(b.sort) || 0 };
+    await db.run('UPDATE lots SET modality_id=?, name=?, price_cents=?, kind=?, donation_item=?, starts_utc=?, ends_utc=?, quantity=?, sort=? WHERE id=?',
+      after.modality_id, after.name, after.price_cents, after.kind, after.donation_item, after.starts_utc, after.ends_utc, after.quantity, after.sort, cur.id);
+    return after;
+  },
+  async kit(ev, cur, b) { // camisetas e itens: página Estoque do kit (com histórico de movimentações)
+    const after = { name: reqText(b.name, 'Informe o nome do kit.', 120), description: String(b.description || '').trim() || null, extra_price_cents: toCents(b.extra_price) };
+    await db.run('UPDATE kits SET name=?, description=?, extra_price_cents=? WHERE id=?', after.name, after.description, after.extra_price_cents, cur.id);
+    return after;
+  },
+  async product(ev, cur, b) {
+    const name = reqText(b.name, 'Informe o produto.', 120);
+    const price_cents = toCents(b.price);
+    const wanted = parsePairs(b.variants);
+    if (!wanted.length) throw new UserError('Informe ao menos uma variação com estoque.');
+    const key = (l) => kitStock.norm(l);
+    if (new Set(wanted.map(([l]) => key(l))).size !== wanted.length) throw new UserError('Há variações repetidas.');
+    const old = await db.all('SELECT * FROM product_variants WHERE product_id=? ORDER BY id', cur.id);
+    cur.variants = old.map((v) => `${v.label}:${v.stock}`).join(', '); // para a auditoria (antes)
+    for (const v of old) {
+      const w = wanted.find(([l]) => key(l) === key(v.label)); const sold = Number(await counts.variant(v.id));
+      if (!w) {
+        if (await db.one('SELECT 1 FROM order_items WHERE variant_id=?', v.id)) throw new UserError(`A variação "${v.label}" já foi vendida e não pode sair da lista. Para parar de vender, deixe o estoque igual ao vendido (${sold}).`);
+        await db.run('DELETE FROM product_variants WHERE id=?', v.id);
+      } else {
+        if (w[1] < sold) throw new UserError(`O estoque de "${v.label}" não pode ficar abaixo do já reservado ou vendido (${sold}).`);
+        await db.run('UPDATE product_variants SET label=?, stock=? WHERE id=?', w[0], w[1], v.id);
+      }
+    }
+    for (const [l, n] of wanted) if (!old.some((v) => key(v.label) === key(l))) await db.run('INSERT INTO product_variants(product_id,label,stock) VALUES(?,?,?)', cur.id, l, n);
+    await db.run('UPDATE products SET name=?, price_cents=? WHERE id=?', name, price_cents, cur.id);
+    return { name, price_cents, variants: wanted.map(([l, n]) => `${l}:${n}`).join(', ') };
+  },
+  async question(ev, cur, b) {
+    const label = reqText(b.label, 'Informe pergunta e finalidade.', 300); const purpose = reqText(b.purpose, 'Informe pergunta e finalidade.', 300);
+    const type = ['text', 'select', 'checkbox'].includes(b.type) ? b.type : 'text';
+    const opts = type === 'select' ? String(b.options || '').split(',').map((x) => x.trim()).filter(Boolean) : [];
+    if (type === 'select' && opts.length < 2) throw new UserError('Informe ao menos duas opções.');
+    const options = JSON.stringify(opts);
+    // texto, tipo ou opções mudaram: nova versão (as respostas antigas guardam o texto e a versão da época)
+    const version = Number(cur.version || 1) + (label !== cur.label || type !== cur.type || options !== (cur.options || '[]') ? 1 : 0);
+    const after = { label, purpose, type, options, modality_id: await optMod(ev, b.modality_id), required: b.required ? 1 : 0, version };
+    await db.run('UPDATE questions SET label=?, purpose=?, type=?, options=?, modality_id=?, required=?, version=? WHERE id=?', after.label, after.purpose, after.type, after.options, after.modality_id, after.required, after.version, cur.id);
+    return after;
+  },
+  async point(ev, cur, b) {
+    const after = { name: reqText(b.name, 'Informe o nome.', 120) };
+    await db.run('UPDATE pickup_points SET name=? WHERE id=?', after.name, cur.id);
+    return after;
+  },
+  async coupon(ev, cur, b) {
+    const code = reqText(b.code, 'Informe código e desconto.', 40).replace(/\s+/g, '').toUpperCase();
+    const percent_off = b.percent_off === '' || b.percent_off == null ? null : Number(String(b.percent_off).replace(',', '.'));
+    if (percent_off != null && !(percent_off > 0 && percent_off <= 100)) throw new UserError('Desconto % deve ficar entre 1 e 100.');
+    const amount_off_cents = b.amount_off ? toCents(b.amount_off) : null;
+    if (!percent_off && !amount_off_cents) throw new UserError('Informe código e desconto.');
+    if (percent_off && amount_off_cents) throw new UserError('Informe o desconto em % ou em valor (R$), não os dois.');
+    if (await db.one('SELECT 1 FROM coupons WHERE event_id=? AND code=? AND id<>?', ev.id, code, cur.id)) throw new UserError(`Já existe o cupom ${code} neste evento.`);
+    const min_group = Math.max(1, optInt(b.min_group, 'Mínimo de inscrições inválido.') || 1);
+    const max_uses = optInt(b.max_uses, 'Limite de usos inválido: use um número inteiro a partir de 1, ou deixe em branco para sem limite.');
+    const used = Number((await db.one("SELECT COUNT(*) n FROM orders WHERE coupon_id=? AND status IN ('pending','paid','free')", cur.id)).n);
+    if (max_uses != null && max_uses < used) throw new UserError(`O limite de usos não pode ficar abaixo dos ${used} pedido(s) que já usaram este cupom.`);
+    const after = { code, percent_off, amount_off_cents, min_group, max_uses };
+    await db.run('UPDATE coupons SET code=?, percent_off=?, amount_off_cents=?, min_group=?, max_uses=? WHERE id=?', after.code, after.percent_off, after.amount_off_cents, after.min_group, after.max_uses, cur.id);
+    return after;
+  },
+};
+
+r.post('/eventos/:id/itens/:type/:itemId/editar', async (req, res) => {
+  const ev = await loadEv(req); const t = req.params.type; const id = Number(req.params.itemId);
+  if (!EDIT[t]) throw new UserError('Tipo inválido.');
+  const [tbl, step] = EDIT[t];
+  const after = await db.tx(async () => {
+    const cur = await db.one(`SELECT * FROM ${tbl} WHERE id=? AND event_id=? FOR UPDATE`, id, ev.id);
+    if (!cur) throw new UserError('Item não encontrado.', 404);
+    const a = await EDITORS[t](ev, cur, req.body);
+    return { a, before: Object.fromEntries(Object.keys(a).map((k) => [k, cur[k] ?? null])) };
+  });
+  await audit(req, `event.item_updated.${t}`, { orgId: req.org.id, entity: 'event', entityId: ev.id, detail: { id, antes: after.before, depois: after.a } });
+  const nome = after.a.name || after.a.label || after.a.code;
+  res.flash('success', nome ? `"${nome}" atualizado.` : 'Alterações salvas.');
+  res.redirect(303, `/organizador/eventos/${ev.id}/editar?etapa=${step}`);
 });
 
 r.post('/eventos/:id/itens/:type/:itemId/remover', async (req, res) => {
