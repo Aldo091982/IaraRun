@@ -3,7 +3,7 @@ const express = require('express');
 const db = require('../db');
 const { html, raw, brl, toCents, centsToInput, zonedToUtc, utcToZonedInput, fmtDateTime, TIMEZONES, tzLabel, UF, slugify, UserError, nowIso, json, randomToken } = require('../lib/util');
 const { assertCan, eventForOrg, activation } = require('../lib/orgs');
-const { publishChecklist, isPaidEvent } = require('../lib/events');
+const { publishChecklist, isPaidEvent, counts } = require('../lib/events');
 const { audit, settings } = require('../lib/core');
 const { requireOrg, upload, checkFile, store, csrfAfterMultipart } = require('../lib/guards');
 const { csrf, field, steps, badge, table, tip, errorsBox, empty } = require('../views/layout');
@@ -43,8 +43,10 @@ r.post('/eventos/novo', async (req, res) => {
   res.redirect(303, `/organizador/eventos/${id}/editar?etapa=${b.acao === 'salvar' ? 1 : 2}`);
 });
 
-function itemsTable(req, ev, type, headers, rows) {
-  return table([...headers, ''], rows.map((x) => [...x.cells, html`<form method="post" action="/organizador/eventos/${ev.id}/itens/${type}/${x.id}/remover" class="inline">${csrf(req)}<button class="linklike danger" aria-label="Remover">Remover</button></form>`]), { emptyMsg: 'Nenhum item cadastrado.' });
+/** editHref (opcional): link "Editar" de cada linha; x.label dá o nome lido pelo leitor de tela. */
+function itemsTable(req, ev, type, headers, rows, { editHref } = {}) {
+  const remove = (x) => html`<form method="post" action="/organizador/eventos/${ev.id}/itens/${type}/${x.id}/remover" class="inline">${csrf(req)}<button class="linklike danger" aria-label="${x.label ? `Remover ${x.label}` : 'Remover'}">Remover</button></form>`;
+  return table([...headers, ''], rows.map((x) => [...x.cells, editHref ? html`<div class="row-actions"><a href="${editHref(x)}" aria-label="${x.label ? `Editar ${x.label}` : 'Editar'}">Editar</a>${remove(x)}</div>` : remove(x)]), { emptyMsg: 'Nenhum item cadastrado.' });
 }
 
 /** Banners da página do evento (até 5), com título opcional, ordem e remoção. */
@@ -161,11 +163,19 @@ async function stepForm(req, ev, step, extra = {}) {
     }
     case 4: {
       const lots = await db.all('SELECT l.*, m.name mn FROM lots l LEFT JOIN modalities m ON m.id=l.modality_id WHERE l.event_id=? ORDER BY sort,id', ev.id);
+      // ?editar=<id>: o formulário abaixo da tabela vem preenchido com o lote e salva as alterações
+      const ed = req.query.editar ? lots.find((l) => String(l.id) === String(req.query.editar)) : null;
+      const active = ed ? await counts.lot(ed.id) : 0; // inscrições reservadas ou confirmadas no lote
+      const lockMod = ed ? !!await db.one('SELECT 1 FROM registrations WHERE lot_id=?', ed.id) : false;
+      const l = ed || {}; const kind = ed ? lotsLib.kindOf(ed) : undefined;
+      const lotFields = html`<div class="row">${field('name', 'Nome (ex.: 1º lote)', { required: true, id: 'l-name', value: l.name })}${field('modality_id', 'Modalidade', { options: modOpts, id: 'l-mod', value: l.modality_id ?? '', attrs: lockMod ? 'disabled' : '' })}${field('kind', 'Tipo de inscrição', { options: Object.entries(lotsLib.KINDS), id: 'l-kind', attrs: 'data-lot-kind', value: kind })}${field('sort', 'Ordem', { type: 'number', value: ed ? l.sort : lots.length + 1, id: 'l-sort' })}</div>
+        <div class="row"><div data-lot-show="paid">${field('price', 'Preço (R$)', { attrs: 'inputmode="decimal"', id: 'l-price', placeholder: '0,00', value: kind === 'paid' ? centsToInput(l.price_cents) : '', hint: 'Só para inscrição paga. Gratuita e doação não têm cobrança.' })}</div><div data-lot-show="donation">${field('donation_item', 'Item da doação', { id: 'l-donation', placeholder: lotsLib.DONATION_EXAMPLE, attrs: 'maxlength="120"', value: l.donation_item, hint: 'Obrigatório na doação. Aparece na página do evento, na inscrição, no ingresso e na lista de inscritos. A pessoa entrega o item na retirada do kit.' })}</div></div>
+        <div class="row">${field('starts_local', `Início (${tzLabel(ev.timezone)})`, { type: 'datetime-local', id: 'l-start', value: utcToZonedInput(l.starts_utc, ev.timezone) })}${field('ends_local', `Fim (${tzLabel(ev.timezone)})`, { type: 'datetime-local', id: 'l-end', value: utcToZonedInput(l.ends_utc, ev.timezone) })}${field('quantity', 'Quantidade', { type: 'number', attrs: `min="${Math.max(1, active)}"`, id: 'l-qty', value: l.quantity ?? '' })}</div>`;
       return html`${tip('Os lotes viram automaticamente pelo período ou quando a quantidade esgota, na ordem abaixo. Cada lote pode ser pago, gratuito ou por doação de alimento (a pessoa entrega o item na retirada do kit; não há cobrança nem comissão).')}
-      ${itemsTable(req, ev, 'lot', ['Ordem', 'Lote', 'Modalidade', 'Tipo', 'Preço', 'Início', 'Fim', 'Quantidade'], lots.map((l) => ({ id: l.id, cells: [String(l.sort), l.name, l.mn || 'Todas', lotsLib.KINDS[lotsLib.kindOf(l)], lotsLib.priceLabel(l), fmtDateTime(l.starts_utc, ev.timezone), fmtDateTime(l.ends_utc, ev.timezone), l.quantity ?? 'Sem limite'] })))}
-      ${sub('lot', html`<div class="row">${field('name', 'Nome (ex.: 1º lote)', { required: true, id: 'l-name' })}${field('modality_id', 'Modalidade', { options: modOpts, id: 'l-mod' })}${field('kind', 'Tipo de inscrição', { options: Object.entries(lotsLib.KINDS), id: 'l-kind', attrs: 'data-lot-kind' })}${field('sort', 'Ordem', { type: 'number', value: lots.length + 1, id: 'l-sort' })}</div>
-        <div class="row"><div data-lot-show="paid">${field('price', 'Preço (R$)', { attrs: 'inputmode="decimal"', id: 'l-price', placeholder: '0,00', hint: 'Só para inscrição paga. Gratuita e doação não têm cobrança.' })}</div><div data-lot-show="donation">${field('donation_item', 'Item da doação', { id: 'l-donation', placeholder: lotsLib.DONATION_EXAMPLE, attrs: 'maxlength="120"', hint: 'Obrigatório na doação. Aparece na página do evento, na inscrição, no ingresso e na lista de inscritos. A pessoa entrega o item na retirada do kit.' })}</div></div>
-        <div class="row">${field('starts_local', `Início (${tzLabel(ev.timezone)})`, { type: 'datetime-local', id: 'l-start' })}${field('ends_local', `Fim (${tzLabel(ev.timezone)})`, { type: 'datetime-local', id: 'l-end' })}${field('quantity', 'Quantidade', { type: 'number', attrs: 'min="1"', id: 'l-qty' })}</div>`)}
+      ${itemsTable(req, ev, 'lot', ['Ordem', 'Lote', 'Modalidade', 'Tipo', 'Preço', 'Início', 'Fim', 'Quantidade'], lots.map((x) => ({ id: x.id, label: `lote ${x.name}`, cells: [String(x.sort), x.name, x.mn || 'Todas', lotsLib.KINDS[lotsLib.kindOf(x)], lotsLib.priceLabel(x), fmtDateTime(x.starts_utc, ev.timezone), fmtDateTime(x.ends_utc, ev.timezone), x.quantity ?? 'Sem limite'] })), { editHref: (x) => `/organizador/eventos/${ev.id}/editar?etapa=4&editar=${x.id}#editar-lote` })}
+      ${ed ? html`<form method="post" action="/organizador/eventos/${ev.id}/itens/lot/${ed.id}/editar" class="subform card" id="editar-lote">${csrf(req)}<h3>Editar lote: ${ed.name}</h3>
+        ${lockMod ? html`<p class="alert alert-info" role="note">Este lote já tem inscrições: a modalidade não pode ser trocada${active ? ` e a quantidade não pode ficar abaixo de ${active} (inscrições reservadas ou confirmadas)` : ''}. Quem já se inscreveu mantém o valor (ou a doação) da própria inscrição; as mudanças valem para as próximas inscrições.</p>` : ''}
+        ${lotFields}<button class="btn btn-sm">Salvar alterações</button> <a class="btn btn-ghost btn-sm" href="/organizador/eventos/${ev.id}/editar?etapa=4">Cancelar</a></form>` : sub('lot', lotFields)}
       <form method="post" action="${action}">${csrf(req)}${nav}</form>`;
     }
     case 5: {
@@ -415,6 +425,37 @@ r.post('/eventos/:id/itens/:type', async (req, res) => {
   });
   await audit(req, `event.item_added.${t}`, { orgId: req.org.id, entity: 'event', entityId: ev.id });
   res.redirect(303, `/organizador/eventos/${ev.id}/editar?etapa=${step}`);
+});
+
+// Edição do lote. Cada inscrição guarda o próprio valor e o item da doação (lib/orders), então mudar preço,
+// tipo ou doação vale só para as próximas inscrições. Com inscrições no lote, a modalidade fica travada
+// e a quantidade não pode ficar abaixo das inscrições ativas.
+r.post('/eventos/:id/itens/lot/:itemId/editar', async (req, res) => {
+  const ev = await loadEv(req); const b = req.body; const id = Number(req.params.itemId);
+  const lot = await db.one('SELECT * FROM lots WHERE id=? AND event_id=?', id, ev.id);
+  if (!lot) throw new UserError('Lote não encontrado.', 404);
+  const name = String(b.name || '').trim();
+  if (!name) throw new UserError('Informe o nome do lote.');
+  const s = zonedToUtc(b.starts_local, ev.timezone), e = zonedToUtc(b.ends_local, ev.timezone);
+  if (s && e && e <= s) throw new UserError('O fim do lote deve ser depois do início.');
+  const lk = lotsLib.parseLotForm(b);
+  let modalityId = lot.modality_id ?? null;
+  if (b.modality_id !== undefined) { // campo desabilitado (lote com inscrições) não é enviado: mantém a modalidade
+    const m = await optMod(ev, b.modality_id);
+    if (String(m ?? '') !== String(modalityId ?? '') && await db.one('SELECT 1 FROM registrations WHERE lot_id=?', id)) throw new UserError('Este lote já tem inscrições: a modalidade não pode ser trocada. Para outra modalidade, crie um lote novo.');
+    modalityId = m;
+  }
+  const qty = b.quantity === '' || b.quantity == null ? null : Number(b.quantity);
+  if (qty != null && (!Number.isInteger(qty) || qty < 1)) throw new UserError('Quantidade inválida: use um número inteiro a partir de 1, ou deixe em branco para sem limite.');
+  const active = await counts.lot(id);
+  if (qty != null && qty < active) throw new UserError(`A quantidade não pode ficar abaixo das ${active} inscrições já feitas neste lote.`);
+  const after = { modality_id: modalityId, name, price_cents: lk.price_cents, kind: lk.kind, donation_item: lk.donation_item, starts_utc: s, ends_utc: e, quantity: qty, sort: Number(b.sort) || 0 };
+  await db.run('UPDATE lots SET modality_id=?, name=?, price_cents=?, kind=?, donation_item=?, starts_utc=?, ends_utc=?, quantity=?, sort=? WHERE id=?',
+    after.modality_id, after.name, after.price_cents, after.kind, after.donation_item, after.starts_utc, after.ends_utc, after.quantity, after.sort, id);
+  const before = Object.fromEntries(Object.keys(after).map((k) => [k, lot[k] ?? null]));
+  await audit(req, 'event.item_updated.lot', { orgId: req.org.id, entity: 'event', entityId: ev.id, detail: { id, antes: before, depois: after } });
+  res.flash('success', `Lote "${name}" atualizado.`);
+  res.redirect(303, `/organizador/eventos/${ev.id}/editar?etapa=4`);
 });
 
 r.post('/eventos/:id/itens/:type/:itemId/remover', async (req, res) => {
