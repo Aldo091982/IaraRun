@@ -17,6 +17,12 @@ function render(v) {
   if (v == null || v === false) return '';
   if (Array.isArray(v)) return v.map(render).join('');
   if (v instanceof Raw) return v.s;
+  // Função assíncrona interpolada sem await: falha alto fora de produção (os testes pegam); em produção some e registra.
+  if (typeof v?.then === 'function') {
+    const e = new Error('Promise interpolada em html`` (faltou await)');
+    if (process.env.NODE_ENV !== 'production') throw e;
+    console.error(e); return '';
+  }
   return esc(v);
 }
 

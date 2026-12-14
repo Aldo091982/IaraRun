@@ -52,7 +52,7 @@ r.get('/', async (req, res) => {
     ${tip('Você pode preparar eventos em rascunho enquanto há pendências. Publicar exige conta verificada; vender eventos pagos exige também o recebimento configurado.')}</section>
   <section class="kpis" aria-label="Indicadores"><div class="kpi"><span>Inscrições confirmadas</span><strong>${totals.c}</strong></div><div class="kpi"><span>Receita confirmada (bruta)</span><strong>${brl(totals.g)}</strong></div><div class="kpi"><span>Reservas aguardando pagamento</span><strong>${totals.p}</strong></div><div class="kpi"><span>Cancelamentos/reembolsos</span><strong>${totals.x}</strong></div><div class="kpi"><span>Solicitações abertas</span><strong>${totals.req}</strong></div></section>
   <p class="muted">Indicadores calculados no momento do carregamento (${fmtDateTime(nowIso())}). Atualize a página para recalcular.</p>
-  <section class="card"><div class="section-head"><h2>Eventos</h2>${can(req.member, 'events') ? html`<a class="btn" href="/organizador/eventos/novo">Criar evento</a>` : ''}</div>${eventsTable(req, evs)}</section>` });
+  <section class="card"><div class="section-head"><h2>Eventos</h2>${can(req.member, 'events') ? html`<a class="btn" href="/organizador/eventos/novo">Criar evento</a>` : ''}</div>${await eventsTable(req, evs)}</section>` });
 });
 
 async function eventsTable(req, evs) {
@@ -62,7 +62,7 @@ async function eventsTable(req, evs) {
       html`<a href="/organizador/eventos/${e.id}">Gerenciar</a>${can(req.member, 'events', e.id) ? html` · <a href="/organizador/eventos/${e.id}/editar">Editar</a>` : ''}`];
   })), { emptyMsg: 'Nenhum evento ainda. Crie o primeiro — ele fica em rascunho até você publicar.' });
 }
-r.get('/eventos', async (req, res) => res.page({ title: 'Eventos', wide: true, body: html`${orgHeader(req, '/organizador/eventos')}<section class="card"><div class="section-head"><h2>Eventos</h2>${can(req.member, 'events') ? html`<a class="btn" href="/organizador/eventos/novo">Criar evento</a>` : ''}</div>${eventsTable(req, await visibleEvents(req))}</section>` }));
+r.get('/eventos', async (req, res) => res.page({ title: 'Eventos', wide: true, body: html`${orgHeader(req, '/organizador/eventos')}<section class="card"><div class="section-head"><h2>Eventos</h2>${can(req.member, 'events') ? html`<a class="btn" href="/organizador/eventos/novo">Criar evento</a>` : ''}</div>${await eventsTable(req, await visibleEvents(req))}</section>` }));
 
 // Empresa: edição e reenvio para verificação
 r.get('/empresa', async (req, res) => {

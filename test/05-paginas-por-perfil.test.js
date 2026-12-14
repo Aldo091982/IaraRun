@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const h = require('./helpers');
 const { db } = h;
 const { seed, PASSWORD } = require('../scripts/seed');
+const { html } = require('../src/lib/util');
 
 before(async () => { await h.start(); await seed(); });
 after(h.stop);
@@ -16,7 +17,7 @@ async function as(email, ctx) {
   return c;
 }
 async function crawl(c, urls) {
-  for (const u of urls) { const r = await c.get(u); assert.equal(r.status, 200, `${u} → ${r.status}\n${r.text.slice(0, 400)}`); assert.doesNotMatch(r.text, /erro inesperado/i, u); }
+  for (const u of urls) { const r = await c.get(u); assert.equal(r.status, 200, `${u} → ${r.status}\n${r.text.slice(0, 400)}`); assert.doesNotMatch(r.text, /erro inesperado/i, u); assert.doesNotMatch(r.text, /\[object (Promise|Object)\]/, u); }
 }
 
 test('telas públicas', async () => {
@@ -36,6 +37,9 @@ test('telas do organizador', async () => {
   const urls = ['/organizador', '/organizador/eventos', '/organizador/financeiro', '/organizador/financeiro.csv', '/organizador/equipe', '/organizador/empresa', '/organizador/empresa/documentos', '/organizador/recebimentos', '/organizador/suporte', '/organizador/eventos/novo'];
   for (const e of evs) { urls.push(`/organizador/eventos/${e.id}`, `/organizador/eventos/${e.id}/inscritos`, `/organizador/eventos/${e.id}/inscritos.csv`, `/organizador/eventos/${e.id}/solicitacoes`, `/organizador/eventos/${e.id}/comunicacao`, `/organizador/eventos/${e.id}/divulgacao`, `/organizador/eventos/${e.id}/atendente`, `/organizador/eventos/${e.id}/campanhas`, `/organizador/eventos/${e.id}/campanhas/nova?canal=whatsapp`, `/organizador/eventos/${e.id}/checkin?q=1`, `/organizador/eventos/${e.id}/resultados`); for (let s = 1; s <= 9; s++) urls.push(`/organizador/eventos/${e.id}/editar?etapa=${s}`); }
   await crawl(c, urls);
+  // a lista de eventos aparece no Painel e na aba Eventos (antes saía "[object Promise]")
+  const nome = (await db.one('SELECT name FROM events WHERE org_id=? ORDER BY id LIMIT 1', org.id)).name;
+  for (const u of ['/organizador', '/organizador/eventos']) { const r = await c.get(u); assert.match(r.text, /<table/, u); assert.ok(r.text.includes(String(html`${nome}`)), `${u} sem o evento ${nome}`); }
 });
 test('telas da administração', async () => {
   const c = await as('admin@demo.invalid', 'admin');
