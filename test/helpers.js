@@ -87,7 +87,7 @@ async function signup(c, { name, email, perfil }) {
 async function verifyEmail(c, email) { const t = tokenFrom(await db.one("SELECT * FROM outbox WHERE to_email=? AND subject ILIKE 'Confirme%' ORDER BY id DESC", email), '/confirmar-email'); return c.get(`/confirmar-email?t=${t}`); }
 
 async function makeAdmin(email = 'admin@teste.local') {
-  if (!await db.one('SELECT 1 FROM users WHERE email=?', email)) await db.run('INSERT INTO users(email,name,password_hash,is_admin,email_verified_at) VALUES(?,?,?,1,?)', email, 'Admin Teste', hashPassword('senha-segura-123'), new Date().toISOString());
+  if (!await db.one('SELECT 1 FROM users WHERE email=?', email)) await db.run('INSERT INTO users(email,name,password_hash,is_admin,email_verified_at) VALUES(?,?,?,1,?)', email, 'Admin Teste', await hashPassword('senha-segura-123'), new Date().toISOString());
   return email;
 }
 async function login(c, email) { const r = await c.post('/entrar', { email, password: 'senha-segura-123' }); return r; }

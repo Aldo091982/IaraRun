@@ -11,7 +11,7 @@ const PASSWORD = 'demo12345';
 async function user(email, name, extra = {}) {
   const ex = await db.one('SELECT * FROM users WHERE email=?', email);
   if (ex) return ex;
-  const id = Number((await db.run('INSERT INTO users(email,name,password_hash,email_verified_at,is_admin,cpf,birth_date,gender,is_demo) VALUES(?,?,?,?,?,?,?,?,1)', email, name, hashPassword(PASSWORD), new Date().toISOString(), extra.admin ? 1 : 0, extra.cpf || null, extra.birth || null, extra.gender || null)).lastInsertRowid);
+  const id = Number((await db.run('INSERT INTO users(email,name,password_hash,email_verified_at,is_admin,cpf,birth_date,gender,is_demo) VALUES(?,?,?,?,?,?,?,?,1)', email, name, await hashPassword(PASSWORD), new Date().toISOString(), extra.admin ? 1 : 0, extra.cpf || null, extra.birth || null, extra.gender || null)).lastInsertRowid);
   for (const k of Object.keys(LEGAL)) await recordConsent(null, id, k, 'seed');
   return await db.one('SELECT * FROM users WHERE id=?', id);
 }

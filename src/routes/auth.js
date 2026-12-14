@@ -56,7 +56,7 @@ r.post('/cadastro', async (req, res) => {
   if (!b.accept) errors.push('É necessário aceitar os Termos de Uso e a Política de Privacidade.');
   if (!errors.length && await db.one('SELECT 1 FROM users WHERE email=?', b.email.trim())) errors.push('Já existe conta com este e-mail. Entre com sua senha ou recupere o acesso.');
   if (errors.length) return res.status(400).page({ title: 'Criar conta', body: signupForm(req, { values: b, errors }) });
-  const id = Number((await db.run('INSERT INTO users(email,name,password_hash,marketing_opt_in) VALUES(?,?,?,?)', b.email.trim().toLowerCase(), b.name.trim(), hashPassword(b.password), b.marketing ? 1 : 0)).lastInsertRowid);
+  const id = Number((await db.run('INSERT INTO users(email,name,password_hash,marketing_opt_in) VALUES(?,?,?,?)', b.email.trim().toLowerCase(), b.name.trim(), await hashPassword(b.password), b.marketing ? 1 : 0)).lastInsertRowid);
   await recordConsent(req, id, 'terms', 'signup'); await recordConsent(req, id, 'privacy', 'signup');
   if (b.marketing) await recordConsent(req, id, 'marketing', 'signup');
   const user = await db.one('SELECT * FROM users WHERE id=?', id);
@@ -77,7 +77,7 @@ r.get('/entrar', (req, res) => res.page({ title: 'Entrar', body: html`<section c
 r.post('/entrar', async (req, res) => {
   throttle(`${req.ip}|${String(req.body.email).toLowerCase()}`);
   const u = await db.one('SELECT * FROM users WHERE email=?', String(req.body.email || '').trim());
-  if (!u || !verifyPassword(req.body.password || '', u.password_hash)) { res.flash('error', 'E-mail ou senha incorretos.'); return res.redirect(303, `/entrar?volta=${encodeURIComponent(req.body.volta || '')}`); }
+  if (!u || !await verifyPassword(req.body.password || '', u.password_hash)) { res.flash('error', 'E-mail ou senha incorretos.'); return res.redirect(303, `/entrar?volta=${encodeURIComponent(req.body.volta || '')}`); }
   if (u.status !== 'active') { res.flash('error', 'Conta suspensa. Entre em contato com o suporte.'); return res.redirect(303, '/entrar'); }
   await startSession(req, res, u);
   await audit(req, 'user.login', { userId: u.id });
@@ -121,7 +121,7 @@ r.post('/nova-senha', async (req, res) => {
   if (!req.body.password || req.body.password.length < 8) throw new UserError('A senha precisa ter ao menos 8 caracteres.');
   const uid = await consumeToken(String(req.body.t || ''), 'reset');
   if (!uid) throw new UserError('Link inválido ou expirado. Solicite novamente.');
-  await db.run('UPDATE users SET password_hash=?, email_verified_at=COALESCE(email_verified_at,?) WHERE id=?', hashPassword(req.body.password), new Date().toISOString(), uid);
+  await db.run('UPDATE users SET password_hash=?, email_verified_at=COALESCE(email_verified_at,?) WHERE id=?', await hashPassword(req.body.password), new Date().toISOString(), uid);
   await db.run('DELETE FROM sessions WHERE user_id=?', uid);
   await audit(req, 'user.password_reset', { userId: uid });
   res.flash('success', 'Senha alterada. Entre com a nova senha.');

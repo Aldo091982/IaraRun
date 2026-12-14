@@ -188,3 +188,23 @@ test('administração: dar e remover acesso de administrador pela tela de usuár
   assert.match(self.text, /própria conta/);
   assert.equal((await db.one('SELECT is_admin FROM users WHERE id=?', chefe.id)).is_admin, 1);
 });
+
+test('senha: verificação assíncrona aceita os hashes gravados antes da mudança', async () => {
+  const crypto = require('node:crypto');
+  const { hashPassword, verifyPassword } = require('../src/lib/core');
+  // Hash no formato antigo (gerado com scryptSync, mesmos parâmetros)
+  const salt = crypto.randomBytes(16);
+  const old = `scrypt$${salt.toString('base64')}$${crypto.scryptSync('senha-antiga-1', salt, 64, { N: 16384, r: 8, p: 1 }).toString('base64')}`;
+  assert.equal(await verifyPassword('senha-antiga-1', old), true);
+  assert.equal(await verifyPassword('senha-errada', old), false);
+  const novo = await hashPassword('senha-nova-123');
+  assert.match(novo, /^scrypt\$[^$]+\$[^$]+$/);
+  assert.equal(await verifyPassword('senha-nova-123', novo), true);
+  for (const bad of ['', null, 'scrypt$', 'bcrypt$a$b', 'scrypt$$']) assert.equal(await verifyPassword('x', bad), false);
+  // Login real com usuário cujo hash está no formato antigo
+  await db.run('INSERT INTO users(email,name,password_hash,email_verified_at) VALUES(?,?,?,?)', 'hash-antigo@teste.local', 'Hash Antigo', old, new Date().toISOString());
+  const ok = await new h.Client().post('/entrar', { email: 'hash-antigo@teste.local', password: 'senha-antiga-1' });
+  assert.doesNotMatch(ok.text, /E-mail ou senha incorretos/);
+  const no = await new h.Client().post('/entrar', { email: 'hash-antigo@teste.local', password: 'outra' });
+  assert.match(no.text, /E-mail ou senha incorretos/);
+});

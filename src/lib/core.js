@@ -5,15 +5,20 @@ const db = require('../db');
 const config = require('../config');
 const { randomToken, json } = require('./util');
 
-function hashPassword(pw) {
+// scrypt assíncrono: roda no pool de threads do Node e não trava o site enquanto
+// vários atletas entram ao mesmo tempo. Mesmos parâmetros e formato de antes,
+// então as senhas já gravadas continuam valendo.
+const SCRYPT = { N: 16384, r: 8, p: 1 };
+const scrypt = (pw, salt) => new Promise((ok, fail) => crypto.scrypt(String(pw), salt, 64, SCRYPT, (e, k) => (e ? fail(e) : ok(k))));
+async function hashPassword(pw) {
   const salt = crypto.randomBytes(16);
-  const h = crypto.scryptSync(pw, salt, 64, { N: 16384, r: 8, p: 1 });
+  const h = await scrypt(pw, salt);
   return `scrypt$${salt.toString('base64')}$${h.toString('base64')}`;
 }
-function verifyPassword(pw, stored) {
+async function verifyPassword(pw, stored) {
   const [alg, salt, h] = String(stored || '').split('$');
-  if (alg !== 'scrypt') return false;
-  const calc = crypto.scryptSync(pw, Buffer.from(salt, 'base64'), 64, { N: 16384, r: 8, p: 1 });
+  if (alg !== 'scrypt' || !salt || !h) return false;
+  const calc = await scrypt(pw, Buffer.from(salt, 'base64'));
   const exp = Buffer.from(h, 'base64');
   return exp.length === calc.length && crypto.timingSafeEqual(calc, exp);
 }
